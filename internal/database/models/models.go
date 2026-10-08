@@ -1,0 +1,81 @@
+package models
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/utils"
+	"gorm.io/gorm"
+)
+
+// Copyright 2026 refaeishikho
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+type Instance struct {
+	gorm.Model
+	Fingerprint string  `gorm:"uniqueIndex;not null"`
+	PublicKey   string  `gorm:"not null"`
+	Approved    bool    `gorm:"not null;default:false"`
+	Blocked     bool    `gorm:"not null;default:false"`
+	TrustScore  float64 `gorm:"not null;default:0.01"`
+}
+
+type VEXRule struct {
+	ID         uuid.UUID `gorm:"type:uuid;primaryKey"`
+	InstanceID uint      `gorm:"not null;index"`
+	Instance   Instance  `gorm:"foreignKey:InstanceID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE"`
+
+	CVEScope      *string `gorm:"type:text"`
+	CELExpression string  `gorm:"type:text;not null"`
+	Assessment    string  `gorm:"type:text;not null"`
+
+	UpdatedAt time.Time
+}
+
+func (vexRule *VEXRule) CalculateHash() uuid.UUID {
+	if vexRule.CVEScope == nil {
+		return utils.HashToUUID(fmt.Sprintf("%d/%s", vexRule.InstanceID, vexRule.CELExpression))
+	}
+	return utils.HashToUUID(fmt.Sprintf("%d/%s/%s", vexRule.InstanceID, vexRule.CELExpression, *vexRule.CVEScope))
+}
+
+func (vexRule *VEXRule) BeforeSave(tx *gorm.DB) error {
+	vexRule.ID = vexRule.CalculateHash()
+	return nil
+}
+
+type Recommendation struct {
+	ID uuid.UUID `gorm:"type:uuid;primaryKey"`
+
+	CVEScope      *string `gorm:"type:text"`
+	CELExpression string  `gorm:"type:text;not null"`
+	Assessment    string  `gorm:"type:text;not null"`
+
+	ConfidenceScore float64 `gorm:"not null"`
+
+	UpdatedAt time.Time
+}
+
+func (recommendation *Recommendation) CalculateHash() uuid.UUID {
+	if recommendation.CVEScope == nil {
+		return utils.HashToUUID(fmt.Sprintf("%s", recommendation.CELExpression))
+	}
+	return utils.HashToUUID(fmt.Sprintf("%s/%s", recommendation.CELExpression, *recommendation.CVEScope))
+}
+
+func (recommendation *Recommendation) BeforeSave(tx *gorm.DB) error {
+	recommendation.ID = recommendation.CalculateHash()
+	return nil
+}
