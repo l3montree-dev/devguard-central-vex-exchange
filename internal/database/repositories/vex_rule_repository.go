@@ -17,6 +17,7 @@ package repositories
 import (
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
+	"gorm.io/gorm"
 )
 
 const vexRuleBatchSize = 1000
@@ -33,4 +34,37 @@ func NewVEXRuleRepository(db database.DB) *VEXRuleRepository {
 	}
 
 	return &VEXRuleRepository{db: db}
+}
+
+// GetDB returns tx if the caller passes a running transaction, otherwise the default connection.
+func (repository *VEXRuleRepository) GetDB(tx *gorm.DB) *gorm.DB {
+	if tx != nil {
+		return tx
+	}
+	return repository.db
+}
+
+func (repository *VEXRuleRepository) ReplaceForInstance(tx *gorm.DB, instanceID uint, vexRules []models.VEXRule) error {
+	return repository.GetDB(tx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("instance_id = ?", instanceID).Delete(&models.VEXRule{}).Error; err != nil {
+			return err
+		}
+		if len(vexRules) == 0 {
+			return nil
+		}
+
+		return tx.CreateInBatches(vexRules, vexRuleBatchSize).Error
+	})
+}
+
+func (repository *VEXRuleRepository) GetByInstanceID(tx *gorm.DB, instanceID uint) ([]models.VEXRule, error) {
+	var vexRules []models.VEXRule
+	err := repository.GetDB(tx).Where("instance_id = ?", instanceID).Find(&vexRules).Error
+	return vexRules, err
+}
+
+func (repository *VEXRuleRepository) GetAll(tx *gorm.DB) ([]models.VEXRule, error) {
+	var vexRules []models.VEXRule
+	err := repository.GetDB(tx).Find(&vexRules).Error
+	return vexRules, err
 }

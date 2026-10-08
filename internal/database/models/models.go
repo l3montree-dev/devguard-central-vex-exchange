@@ -37,6 +37,8 @@ type VEXRule struct {
 	InstanceID uint      `gorm:"not null;index"`
 	Instance   Instance  `gorm:"foreignKey:InstanceID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE"`
 
+	VexRuleSignature string `gorm:"type:text;not null"`
+
 	CVEScope      *string `gorm:"type:text"`
 	CELExpression string  `gorm:"type:text;not null"`
 	Assessment    string  `gorm:"type:text;not null"`
@@ -51,8 +53,16 @@ func (vexRule *VEXRule) CalculateHash() uuid.UUID {
 	return utils.HashToUUID(fmt.Sprintf("%d/%s/%s", vexRule.InstanceID, vexRule.CELExpression, *vexRule.CVEScope))
 }
 
+func (vexRule *VEXRule) GenerateSignature() string {
+	if vexRule.CVEScope == nil {
+		return utils.HashToUUID(fmt.Sprintf("%s", vexRule.CELExpression)).String()
+	}
+	return utils.HashToUUID(fmt.Sprintf("%s/%s", vexRule.CELExpression, *vexRule.CVEScope)).String()
+}
+
 func (vexRule *VEXRule) BeforeSave(tx *gorm.DB) error {
 	vexRule.ID = vexRule.CalculateHash()
+	vexRule.VexRuleSignature = vexRule.GenerateSignature()
 	return nil
 }
 

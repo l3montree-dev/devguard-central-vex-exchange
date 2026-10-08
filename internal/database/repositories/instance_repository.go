@@ -3,6 +3,7 @@ package repositories
 import (
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
+	"gorm.io/gorm"
 )
 
 // Copyright 2026 refaeishikho
@@ -31,4 +32,30 @@ func NewInstanceRepository(db database.DB) *InstanceRepository {
 	}
 
 	return &InstanceRepository{db: db}
+}
+
+func (repository *InstanceRepository) GetDB(tx *gorm.DB) *gorm.DB {
+	if tx != nil {
+		return tx
+	}
+	return repository.db
+}
+
+func (repository *InstanceRepository) GetAll(tx *gorm.DB) ([]models.Instance, error) {
+	var instances []models.Instance
+	err := repository.GetDB(tx).Find(&instances).Error
+	if err != nil {
+		return nil, err
+	}
+	return instances, nil
+}
+
+func (repository *InstanceRepository) UpdateTrustScores(tx *gorm.DB, instances []models.Instance) error {
+	for _, instance := range instances {
+		err := repository.GetDB(tx).Model(&models.Instance{}).Where("id = ?", instance.ID).Update("trust_score", instance.TrustScore).Error
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
