@@ -31,13 +31,11 @@ func NewInstanceService(instanceRepository *repositories.InstanceRepository) *In
 }
 
 func (service *InstanceService) UpdateTrustScores(tx *gorm.DB, instances []models.Instance, changedValue float64) error {
-	for _, instance := range instances {
-		instance.TrustScore = instance.TrustScore + changedValue
-		if instance.TrustScore < 0 {
-			instance.TrustScore = 0
-		}
+	// index access, since range returns a copy of each instance
+	for i := range instances {
+		// the trust score is limited to the range [0, 1]
+		instances[i].TrustScore = min(max(instances[i].TrustScore+changedValue, 0), 1)
 	}
 
-	return service.instanceRepository.UpdateTrustScores(nil, instances)
-
+	return service.instanceRepository.UpdateTrustScores(tx, instances)
 }

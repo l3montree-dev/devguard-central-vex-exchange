@@ -20,19 +20,23 @@ import (
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/repositories"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/instances"
+	"gorm.io/gorm"
 )
 
 var (
 	MinimumVotersForRecommendation          = 3
 	MinimumInstanceAge                      = 30 * 24 * time.Hour
 	MinimumShareDifferenceForRecommendation = 0.1 // 10 %
+	BaseConfidenceScore                     = 0.01
+	ConfidenceScorePerTrustUnit             = 0.01 // confidence of 1 is reached at a supporting weight of 99
+	TrustScoreDecreasePerLostVoting         = 0.01
 )
 
 type RecommendationService struct {
 	recommendationRepository *repositories.RecommendationRepository
 	vexRuleRepository        *repositories.VEXRuleRepository
 	instanceRepository       *repositories.InstanceRepository
-	instanceService          instances.InstanceService
+	instanceService          *instances.InstanceService
 }
 
 func NewRecommendationService(recommendationRepository *repositories.RecommendationRepository, vexRuleRepository *repositories.VEXRuleRepository, instanceRepository *repositories.InstanceRepository, instanceService *instances.InstanceService) *RecommendationService {
@@ -40,63 +44,70 @@ func NewRecommendationService(recommendationRepository *repositories.Recommendat
 		recommendationRepository: recommendationRepository,
 		vexRuleRepository:        vexRuleRepository,
 		instanceRepository:       instanceRepository,
-		instanceService:          *instanceService,
+		instanceService:          instanceService,
 	}
 }
 
 func (service *RecommendationService) UpdateRecommendations() error {
-	vexRules, err := service.vexRuleRepository.GetAll(nil)
-	if err != nil {
-		return err
-	}
-
-	instances, err := service.instanceRepository.GetAll(nil)
-	if err != nil {
-		return err
-	}
-
-	eligibleInstances := filterEligibleInstances(instances, time.Now())
-
-	// group VEX rules by CVE scope and normalized CEL expression
-	vexRuleGroups := make(map[string][]models.VEXRule)
-	for _, vexRule := range vexRules {
-		vexRuleGroups[vexRule.VexRuleSignature] = append(vexRuleGroups[vexRule.VexRuleSignature], vexRule)
-	}
-
-	var recommendations []models.Recommendation
-	var loserInstanceIDs []uint
-	for _, vexRuleGroup := range vexRuleGroups {
-		recommendation, groupLoserIDs, ok := vote(vexRuleGroup, eligibleInstances)
-		if !ok {
-			continue
+	return service.recommendationRepository.GetDB(nil).Transaction(func(tx *gorm.DB) error {
+		vexRules, err := service.vexRuleRepository.GetAll(tx)
+		if err != nil {
+			return err
 		}
-		recommendations = append(recommendations, recommendation)
-		loserInstanceIDs = append(loserInstanceIDs, groupLoserIDs...)
-	}
 
-	// Replace all recommendations in the database with the newly calculated ones
-	if err := service.recommendationRepository.ReplaceAll(nil, recommendations); err != nil {
-		return err
-	}
-
-	// Update trust scores for instances that voted against the winning assessment
-	var loserInstances []models.Instance
-	for _, instanceID := range loserInstanceIDs {
-		if instance, ok := eligibleInstances[instanceID]; ok {
-			loserInstances = append(loserInstances, instance)
+		instances, err := service.instanceRepository.GetAll(tx)
+		if err != nil {
+			return err
 		}
-	}
-	if err := service.instanceService.UpdateTrustScores(nil, loserInstances, -0.01); err != nil {
-		return err
-	}
 
-	return nil
+		eligibleInstances := filterEligibleInstances(instances, time.Now())
+
+		// group VEX rules by CVE scope and normalized CEL expression
+		vexRuleGroups := make(map[string][]models.VEXRule)
+		for _, vexRule := range vexRules {
+			vexRuleGroups[vexRule.VexRuleSignature] = append(vexRuleGroups[vexRule.VexRuleSignature], vexRule)
+		}
+
+		var recommendations []models.Recommendation
+		// number of lost votings per instance ID
+		lostVotingsPerInstance := make(map[uint]int)
+		for _, vexRuleGroup := range vexRuleGroups {
+			recommendation, groupLoserIDs, ok := vote(vexRuleGroup, eligibleInstances)
+			if !ok {
+				continue
+			}
+			recommendations = append(recommendations, recommendation)
+			for _, instanceID := range groupLoserIDs {
+				lostVotingsPerInstance[instanceID]++
+			}
+		}
+
+		// Replace all recommendations in the database with the newly calculated ones
+		if err := service.recommendationRepository.ReplaceAll(tx, recommendations); err != nil {
+			return err
+		}
+
+		// Decrease the trust score of instances that voted against the winning assessment,
+		// once per lost voting
+		for instanceID, lostVotings := range lostVotingsPerInstance {
+			instance, ok := eligibleInstances[instanceID]
+			if !ok {
+				continue
+			}
+			decrease := -TrustScoreDecreasePerLostVoting * float64(lostVotings)
+			if err := service.instanceService.UpdateTrustScores(tx, []models.Instance{instance}, decrease); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
 }
 
 func filterEligibleInstances(instances []models.Instance, now time.Time) map[uint]models.Instance {
 	eligible := make(map[uint]models.Instance)
 	for _, instance := range instances {
-		if instance.Blocked || now.Sub(instance.CreatedAt) < MinimumInstanceAge {
+		if instance.Blocked || instance.TrustScore <= 0 || now.Sub(instance.CreatedAt) < MinimumInstanceAge {
 			continue
 		}
 		eligible[instance.ID] = instance
@@ -142,12 +153,9 @@ func vote(vexRuleGroup []models.VEXRule, eligibleInstances map[uint]models.Insta
 		return models.Recommendation{}, []uint{}, false
 	}
 
-	var supportingVoters int
 	var loserInstanceIDs []uint
 	for _, vexRule := range votes {
-		if vexRule.Assessment == winner {
-			supportingVoters++
-		} else {
+		if vexRule.Assessment != winner {
 			loserInstanceIDs = append(loserInstanceIDs, vexRule.InstanceID)
 		}
 	}
@@ -156,10 +164,10 @@ func vote(vexRuleGroup []models.VEXRule, eligibleInstances map[uint]models.Insta
 		CVEScope:        votes[0].CVEScope,
 		CELExpression:   votes[0].CELExpression,
 		Assessment:      winner,
-		ConfidenceScore: calculateConfidenceScore(supportingVoters, winnerShare),
+		ConfidenceScore: calculateConfidenceScore(winnerWeight, winnerShare),
 	}, loserInstanceIDs, true
 }
 
-func calculateConfidenceScore(supportingVoters int, winnerShare float64) float64 {
-	return 0.01 + (float64(supportingVoters) * winnerShare * 0.01)
+func calculateConfidenceScore(supportingWeight float64, winnerShare float64) float64 {
+	return min(BaseConfidenceScore+(supportingWeight*winnerShare*ConfidenceScorePerTrustUnit), 1)
 }
