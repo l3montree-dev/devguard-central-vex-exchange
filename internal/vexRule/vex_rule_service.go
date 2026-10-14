@@ -19,6 +19,8 @@ import (
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/repositories"
 )
 
+var DominanceThreshold = 0.8
+
 type VEXRuleService struct {
 	vexRuleRepository *repositories.VEXRuleRepository
 }
@@ -30,16 +32,18 @@ func NewVEXRuleService(vexRuleRepository *repositories.VEXRuleRepository) *VEXRu
 }
 
 func (service *VEXRuleService) HandleAndReplace(instanceID uint, vexRules []models.VEXRule) ([]models.VEXRule, error) {
+	for i := range vexRules {
+		normalized, err := normalizeCELExpression(vexRules[i].CELExpression)
+		if err != nil {
+			return nil, err
+		}
+		vexRules[i].InstanceID = instanceID
+		vexRules[i].CELExpression = normalized
+	}
 
 	vexRules, err := consistencyCheckVEXRules(vexRules)
 	if err != nil {
 		return nil, err
-	}
-
-	// Normalize CEL expressions and perform consistency checks
-	for i := range vexRules {
-		vexRules[i].InstanceID = instanceID
-		vexRules[i].CELExpression = normalizeCELExpression(vexRules[i].CELExpression)
 	}
 
 	err = service.vexRuleRepository.ReplaceForInstance(nil, instanceID, vexRules)
@@ -51,12 +55,37 @@ func (service *VEXRuleService) HandleAndReplace(instanceID uint, vexRules []mode
 }
 
 func consistencyCheckVEXRules(vexRules []models.VEXRule) ([]models.VEXRule, error) {
-	//TODO: Implement consistency check logic for VEX rules
-	return vexRules, nil
+	groups := make(map[string][]models.VEXRule)
+
+	var signatures []string
+	for _, vexRule := range vexRules {
+		signature := vexRule.GenerateSignature()
+		if _, exists := groups[signature]; !exists {
+			signatures = append(signatures, signature)
+		}
+		groups[signature] = append(groups[signature], vexRule)
+	}
+
+	consistent := make([]models.VEXRule, 0, len(signatures))
+	for _, signature := range signatures {
+		if dominant, ok := dominantRule(groups[signature]); ok {
+			consistent = append(consistent, dominant)
+		}
+	}
+	return consistent, nil
 }
 
-func normalizeCELExpression(celExpression string) string {
-	//TODO: Implement normalization logic for CEL expressions
-	normalized := celExpression
-	return normalized
+func dominantRule(group []models.VEXRule) (models.VEXRule, bool) {
+	rulesPerAssessment := make(map[string]int)
+	for _, vexRule := range group {
+		rulesPerAssessment[vexRule.Assessment]++
+	}
+
+	for _, vexRule := range group {
+		share := float64(rulesPerAssessment[vexRule.Assessment]) / float64(len(group))
+		if share >= DominanceThreshold {
+			return vexRule, true
+		}
+	}
+	return models.VEXRule{}, false
 }
