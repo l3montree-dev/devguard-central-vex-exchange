@@ -7,10 +7,14 @@ import (
 	"os"
 
 	"github.com/joho/godotenv"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/constants"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/daemons"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/repositories"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/instances"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/middlewares"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/recommendations"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/vexRule"
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
 	"github.com/lmittmann/tint"
@@ -59,8 +63,19 @@ func main() {
 	}
 
 	instanceRepository := repositories.NewInstanceRepository(db)
+	vexRuleRepository := repositories.NewVEXRuleRepository(db)
+	recommendationRepository := repositories.NewRecommendationRepository(db)
+
 	instanceService := instances.NewInstanceService(instanceRepository)
+	vexRuleService := vexRule.NewVEXRuleService(vexRuleRepository)
+	recommendationService := recommendations.NewRecommendationService(recommendationRepository, vexRuleRepository, instanceRepository, instanceService)
+
 	instanceController := instances.NewInstanceController(instanceService)
+	vexRuleController := vexRule.NewVEXRuleController(vexRuleService)
+	recommendationController := recommendations.NewRecommendationController(recommendationRepository)
+
+	// the voting runs independently of the submissions, once per interval
+	go daemons.RunRecommendationDaemon(recommendationService, constants.RecommendationDaemonInterval)
 
 	e := echo.New()
 	e.HideBanner = true
@@ -72,7 +87,8 @@ func main() {
 	e.POST("/instances/register", instanceController.Register, middlewares.RegistrationAuthMiddleware())
 
 	instanceRoutes := e.Group("", middlewares.InstanceAuthMiddleware(instanceRepository))
-	_ = instanceRoutes // TODO: submission and retrieval of VEX rules
+	instanceRoutes.POST("/vex-rules", vexRuleController.Submit)
+	instanceRoutes.GET("/recommendations", recommendationController.GetAll)
 
 	slog.Info("starting server on :8082")
 	if err := e.Start(":8082"); err != nil && !errors.Is(err, http.ErrServerClosed) {

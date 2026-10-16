@@ -41,6 +41,12 @@ func NewRecommendationRepository(db database.DB) *RecommendationRepository {
 	return &RecommendationRepository{db: db}
 }
 
+func (repository *RecommendationRepository) GetAll(tx *gorm.DB) ([]models.Recommendation, error) {
+	var recommendations []models.Recommendation
+	err := repository.GetDB(tx).Find(&recommendations).Error
+	return recommendations, err
+}
+
 func (repository *RecommendationRepository) ReplaceAll(tx *gorm.DB, recommendations []models.Recommendation) error {
 	return repository.GetDB(tx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("DELETE FROM recommendations").Error; err != nil {

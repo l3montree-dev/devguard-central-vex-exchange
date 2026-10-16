@@ -17,7 +17,6 @@ package constants
 import "time"
 
 // MaxPostgresParams is the maximum number of bind parameters Postgres' extended protocol allows per statement.
-const MaxPostgresParams = 65535
 
 // instances
 const InitialTrustScore = 0.01
@@ -33,4 +32,5 @@ const (
 	BaseConfidenceScore                     = 0.01
 	ConfidenceScorePerTrustUnit             = 0.01 // confidence of 1 is reached at a supporting weight of 99
 	TrustScoreDecreasePerLostVoting         = 0.01
+	RecommendationDaemonInterval            = 24 * time.Hour
 )
