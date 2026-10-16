@@ -1,10 +1,16 @@
 package instances
 
 import (
+	"fmt"
+
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/repositories"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/utils"
 	"gorm.io/gorm"
 )
+
+// InitialTrustScore is the low trust score a newly registered instance receives (mitigations 7 to 9).
+var InitialTrustScore = 0.01
 
 // Copyright 2026 refaeishikho
 //
@@ -28,6 +34,27 @@ func NewInstanceService(instanceRepository *repositories.InstanceRepository) *In
 	return &InstanceService{
 		instanceRepository: instanceRepository,
 	}
+}
+
+func (service *InstanceService) Register(publicKey, fingerprint string) (models.Instance, error) {
+	if err := utils.ValidatePublicKey(publicKey); err != nil {
+		return models.Instance{}, fmt.Errorf("invalid public key: %w", err)
+	}
+	if utils.FingerprintOfPublicKey(publicKey) != fingerprint {
+		return models.Instance{}, fmt.Errorf("fingerprint does not match the public key")
+	}
+
+	instance := models.Instance{
+		Fingerprint: fingerprint,
+		PublicKey:   publicKey,
+		TrustScore:  InitialTrustScore,
+	}
+
+	// an already registered fingerprint fails because of the unique index
+	if err := service.instanceRepository.Save(nil, &instance); err != nil {
+		return models.Instance{}, fmt.Errorf("could not register instance: %w", err)
+	}
+	return instance, nil
 }
 
 func (service *InstanceService) UpdateTrustScores(tx *gorm.DB, instances []models.Instance, changedValue float64) error {

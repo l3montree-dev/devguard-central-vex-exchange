@@ -50,6 +50,16 @@ func (repository *InstanceRepository) GetAll(tx *gorm.DB) ([]models.Instance, er
 	return instances, nil
 }
 
+func (repository *InstanceRepository) GetByFingerprint(tx *gorm.DB, fingerprint string) (models.Instance, error) {
+	var instance models.Instance
+	err := repository.GetDB(tx).Where("fingerprint = ?", fingerprint).First(&instance).Error
+	return instance, err
+}
+
+func (repository *InstanceRepository) Save(tx *gorm.DB, instance *models.Instance) error {
+	return repository.GetDB(tx).Save(instance).Error
+}
+
 func (repository *InstanceRepository) UpdateTrustScores(tx *gorm.DB, instances []models.Instance) error {
 	for _, instance := range instances {
 		err := repository.GetDB(tx).Model(&models.Instance{}).Where("id = ?", instance.ID).Update("trust_score", instance.TrustScore).Error

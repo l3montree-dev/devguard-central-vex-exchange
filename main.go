@@ -1,13 +1,18 @@
 package main
 
 import (
-	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
 
 	"github.com/joho/godotenv"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/repositories"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/instances"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/middlewares"
+	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v4/middleware"
 	"github.com/lmittmann/tint"
 	"gorm.io/gorm"
 )
@@ -39,14 +44,6 @@ func initLogger() {
 	slog.SetDefault(logger)
 }
 
-func healthy(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	if err := json.NewEncoder(w).Encode(map[string]string{"status": "ok"}); err != nil {
-		slog.Error("failed to encode health response", "err", err)
-	}
-}
-
 func main() {
 	initLogger()
 
@@ -55,22 +52,30 @@ func main() {
 		slog.Error("error loading .env file", "err", err)
 	}
 
-	_, err = database.Init()
+	db, err := database.Init()
 	if err != nil {
 		slog.Error("failed to initialize database", "err", err)
 		return
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/health", healthy)
+	instanceRepository := repositories.NewInstanceRepository(db)
+	instanceService := instances.NewInstanceService(instanceRepository)
+	instanceController := instances.NewInstanceController(instanceService)
 
-	srv := &http.Server{
-		Addr:    ":8082",
-		Handler: mux,
-	}
+	e := echo.New()
+	e.HideBanner = true
+	e.Use(middleware.Recover())
+
+	e.GET("/health", func(ctx echo.Context) error {
+		return ctx.JSON(http.StatusOK, map[string]string{"status": "ok"})
+	})
+	e.POST("/instances/register", instanceController.Register, middlewares.RegistrationAuthMiddleware())
+
+	instanceRoutes := e.Group("", middlewares.InstanceAuthMiddleware(instanceRepository))
+	_ = instanceRoutes // TODO: submission and retrieval of VEX rules
 
 	slog.Info("starting server on :8082")
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	if err := e.Start(":8082"); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		slog.Error("server failed", "err", err)
 	}
 }
