@@ -15,21 +15,13 @@
 package recommendations
 
 import (
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/constants"
 	"time"
 
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/repositories"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/instances"
 	"gorm.io/gorm"
-)
-
-var (
-	MinimumVotersForRecommendation          = 3
-	MinimumInstanceAge                      = 30 * 24 * time.Hour
-	MinimumShareDifferenceForRecommendation = 0.1 // 10 %
-	BaseConfidenceScore                     = 0.01
-	ConfidenceScorePerTrustUnit             = 0.01 // confidence of 1 is reached at a supporting weight of 99
-	TrustScoreDecreasePerLostVoting         = 0.01
 )
 
 type RecommendationService struct {
@@ -94,7 +86,7 @@ func (service *RecommendationService) UpdateRecommendations() error {
 			if !ok {
 				continue
 			}
-			decrease := -TrustScoreDecreasePerLostVoting * float64(lostVotings)
+			decrease := -constants.TrustScoreDecreasePerLostVoting * float64(lostVotings)
 			if err := service.instanceService.UpdateTrustScores(tx, []models.Instance{instance}, decrease); err != nil {
 				return err
 			}
@@ -107,7 +99,7 @@ func (service *RecommendationService) UpdateRecommendations() error {
 func filterEligibleInstances(instances []models.Instance, now time.Time) map[uint]models.Instance {
 	eligible := make(map[uint]models.Instance)
 	for _, instance := range instances {
-		if instance.Blocked || instance.TrustScore <= 0 || now.Sub(instance.CreatedAt) < MinimumInstanceAge {
+		if instance.Blocked || instance.TrustScore <= 0 || now.Sub(instance.CreatedAt) < constants.MinimumInstanceAge {
 			continue
 		}
 		eligible[instance.ID] = instance
@@ -130,7 +122,7 @@ func vote(vexRuleGroup []models.VEXRule, eligibleInstances map[uint]models.Insta
 		totalWeight += instance.TrustScore
 	}
 
-	if len(votes) < MinimumVotersForRecommendation || totalWeight == 0 {
+	if len(votes) < constants.MinimumVotersForRecommendation || totalWeight == 0 {
 		return models.Recommendation{}, []uint{}, false
 	}
 
@@ -148,7 +140,7 @@ func vote(vexRuleGroup []models.VEXRule, eligibleInstances map[uint]models.Insta
 
 	winnerShare := winnerWeight / totalWeight
 	runnerUpShare := runnerUpWeight / totalWeight
-	if winnerShare-runnerUpShare < MinimumShareDifferenceForRecommendation {
+	if winnerShare-runnerUpShare < constants.MinimumShareDifferenceForRecommendation {
 		// tie: no recommendation and no trust score changes
 		return models.Recommendation{}, []uint{}, false
 	}
@@ -169,5 +161,5 @@ func vote(vexRuleGroup []models.VEXRule, eligibleInstances map[uint]models.Insta
 }
 
 func calculateConfidenceScore(supportingWeight float64, winnerShare float64) float64 {
-	return min(BaseConfidenceScore+(supportingWeight*winnerShare*ConfidenceScorePerTrustUnit), 1)
+	return min(constants.BaseConfidenceScore+(supportingWeight*winnerShare*constants.ConfidenceScorePerTrustUnit), 1)
 }

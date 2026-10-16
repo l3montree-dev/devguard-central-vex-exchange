@@ -1,6 +1,7 @@
 package database
 
 import (
+	"fmt"
 	"log/slog"
 	"os"
 
@@ -21,4 +22,21 @@ func Init() (DB, error) {
 	}
 
 	return db, nil
+}
+
+const maxPostgresParams = 65535
+
+func CalcBatchSize(db DB, model any) (int, error) {
+	stmt := &gorm.Statement{DB: db}
+	if err := stmt.Parse(model); err != nil {
+		return 0, fmt.Errorf("parsing schema: %w", err)
+	}
+
+	numFields := len(stmt.Schema.DBNames)
+	if numFields == 0 {
+		return 0, fmt.Errorf("no db fields found for model %T", model)
+	}
+
+	size := max(int(float64(maxPostgresParams/numFields)*0.9), 1)
+	return size, nil
 }

@@ -2,15 +2,13 @@ package instances
 
 import (
 	"fmt"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/constants"
 
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/repositories"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/utils"
 	"gorm.io/gorm"
 )
-
-// InitialTrustScore is the low trust score a newly registered instance receives (mitigations 7 to 9).
-var InitialTrustScore = 0.01
 
 // Copyright 2026 refaeishikho
 //
@@ -47,7 +45,7 @@ func (service *InstanceService) Register(publicKey, fingerprint string) (models.
 	instance := models.Instance{
 		Fingerprint: fingerprint,
 		PublicKey:   publicKey,
-		TrustScore:  InitialTrustScore,
+		TrustScore:  constants.InitialTrustScore,
 	}
 
 	// an already registered fingerprint fails because of the unique index

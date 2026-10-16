@@ -16,6 +16,7 @@ package recommendations
 
 import (
 	"fmt"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/constants"
 	"os"
 	"testing"
 	"time"
@@ -395,7 +396,7 @@ func TestSecurity_MinInstanceAge(t *testing.T) {
 
 	t.Run("instances older than the minimum age are counted", func(t *testing.T) {
 		expression := testExpression("CVE-boundary")
-		createVoters(t, db, 3, "age-boundary", expression, testAssessmentPrimary, 0.8, time.Now().Add(-MinimumInstanceAge-time.Hour))
+		createVoters(t, db, 3, "age-boundary", expression, testAssessmentPrimary, 0.8, time.Now().Add(-constants.MinimumInstanceAge-time.Hour))
 
 		require.NoError(t, service.UpdateRecommendations())
 
@@ -409,7 +410,7 @@ func TestSecurity_MinVoterThreshold(t *testing.T) {
 
 	t.Run("exactly threshold voters succeeds", func(t *testing.T) {
 		expression := testExpression("CVE-threshold")
-		createVoters(t, db, MinimumVotersForRecommendation, "threshold", expression, testAssessmentPrimary, 0.8, oldInstance())
+		createVoters(t, db, constants.MinimumVotersForRecommendation, "threshold", expression, testAssessmentPrimary, 0.8, oldInstance())
 
 		require.NoError(t, service.UpdateRecommendations())
 
@@ -419,7 +420,7 @@ func TestSecurity_MinVoterThreshold(t *testing.T) {
 
 	t.Run("threshold minus one returns nothing", func(t *testing.T) {
 		expression := testExpression("CVE-below-threshold")
-		createVoters(t, db, MinimumVotersForRecommendation-1, "below-threshold", expression, testAssessmentPrimary, 0.8, oldInstance())
+		createVoters(t, db, constants.MinimumVotersForRecommendation-1, "below-threshold", expression, testAssessmentPrimary, 0.8, oldInstance())
 
 		require.NoError(t, service.UpdateRecommendations())
 

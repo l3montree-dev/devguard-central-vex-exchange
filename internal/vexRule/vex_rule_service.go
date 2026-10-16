@@ -15,11 +15,10 @@
 package vexRule
 
 import (
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/constants"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/repositories"
 )
-
-var DominanceThreshold = 0.8
 
 type VEXRuleService struct {
 	vexRuleRepository *repositories.VEXRuleRepository
@@ -83,7 +82,7 @@ func dominantRule(group []models.VEXRule) (models.VEXRule, bool) {
 
 	for _, vexRule := range group {
 		share := float64(rulesPerAssessment[vexRule.Assessment]) / float64(len(group))
-		if share >= DominanceThreshold {
+		if share >= constants.DominanceThreshold {
 			return vexRule, true
 		}
 	}

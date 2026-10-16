@@ -20,8 +20,6 @@ import (
 	"gorm.io/gorm"
 )
 
-const vexRuleBatchSize = 1000
-
 type VEXRuleRepository struct {
 	db database.DB
 }
@@ -53,7 +51,12 @@ func (repository *VEXRuleRepository) ReplaceForInstance(tx *gorm.DB, instanceID 
 			return nil
 		}
 
-		return tx.CreateInBatches(vexRules, vexRuleBatchSize).Error
+		batchSize, err := database.CalcBatchSize(tx, &models.VEXRule{})
+		if err != nil {
+			return err
+		}
+
+		return tx.CreateInBatches(vexRules, batchSize).Error
 	})
 }
 

@@ -24,8 +24,6 @@ type RecommendationRepository struct {
 	db database.DB
 }
 
-var recommendationBatchSize = 1000
-
 func (repository *RecommendationRepository) GetDB(tx *gorm.DB) *gorm.DB {
 	if tx != nil {
 		return tx
@@ -52,6 +50,11 @@ func (repository *RecommendationRepository) ReplaceAll(tx *gorm.DB, recommendati
 			return nil
 		}
 
-		return tx.CreateInBatches(recommendations, recommendationBatchSize).Error
+		batchSize, err := database.CalcBatchSize(tx, &models.Recommendation{})
+		if err != nil {
+			return err
+		}
+
+		return tx.CreateInBatches(recommendations, batchSize).Error
 	})
 }

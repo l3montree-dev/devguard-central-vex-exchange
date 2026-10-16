@@ -16,6 +16,7 @@ package instances
 
 import (
 	"crypto/ecdsa"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/constants"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -86,7 +87,7 @@ func TestRegister_CreatesUnapprovedInstanceWithInitialTrust(t *testing.T) {
 	assert.Equal(t, publicKey, instance.PublicKey)
 	assert.False(t, instance.Approved)
 	assert.False(t, instance.Blocked)
-	assert.InDelta(t, InitialTrustScore, instance.TrustScore, 1e-9)
+	assert.InDelta(t, constants.InitialTrustScore, instance.TrustScore, 1e-9)
 	assert.False(t, instance.CreatedAt.IsZero(), "the registration date is needed for the minimum age")
 }
 
