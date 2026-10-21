@@ -129,11 +129,16 @@ func findRecommendation(recommendations []models.Recommendation, expression stri
 	return models.Recommendation{}, false
 }
 
-func getTrustScore(t *testing.T, db *gorm.DB, instanceID uint) float64 {
+func getInstance(t *testing.T, db *gorm.DB, instanceID uint) models.Instance {
 	t.Helper()
 	var instance models.Instance
 	require.NoError(t, db.First(&instance, instanceID).Error)
-	return instance.TrustScore
+	return instance
+}
+
+func setDynamicTrustScore(t *testing.T, db *gorm.DB, instanceID uint, dynamicTrustScore float64) {
+	t.Helper()
+	require.NoError(t, db.Model(&models.Instance{}).Where("id = ?", instanceID).Update("dynamic_trust_score", dynamicTrustScore).Error)
 }
 
 // --- UpdateRecommendations tests ---
@@ -254,10 +259,10 @@ func TestUpdateRecommendations_ReplacesPreviousRecommendations(t *testing.T) {
 	assert.Equal(t, expression, recommendations[0].CELExpression)
 }
 
-func TestUpdateRecommendations_DecreasesTrustScoreOfLosers(t *testing.T) {
+func TestUpdateRecommendations_RecalculatesDynamicTrustScore(t *testing.T) {
 	service, db := setupRecommendationService(t)
 
-	t.Run("losers lose trust, winners keep it", func(t *testing.T) {
+	t.Run("losers lose dynamic trust, winners keep 1, static trust is unchanged", func(t *testing.T) {
 		expression := testExpression("CVE-trust")
 		winners := createVoters(t, db, 3, "trust-winner", expression, testAssessmentPrimary, 0.5, oldInstance())
 		losers := createVoters(t, db, 1, "trust-loser", expression, testAssessmentSecondary, 0.5, oldInstance())
@@ -265,22 +270,14 @@ func TestUpdateRecommendations_DecreasesTrustScoreOfLosers(t *testing.T) {
 		require.NoError(t, service.UpdateRecommendations())
 
 		for _, winner := range winners {
-			assert.InDelta(t, 0.5, getTrustScore(t, db, winner.ID), 1e-9)
+			assert.InDelta(t, 1.0, getInstance(t, db, winner.ID).DynamicTrustScore, 1e-9)
 		}
-		assert.InDelta(t, 0.49, getTrustScore(t, db, losers[0].ID), 1e-9)
+		loser := getInstance(t, db, losers[0].ID)
+		assert.InDelta(t, 0.99, loser.DynamicTrustScore, 1e-9)
+		assert.InDelta(t, 0.5, loser.TrustScore, 1e-9, "the static trust score must not change")
 	})
 
-	t.Run("trust score does not drop below zero", func(t *testing.T) {
-		expression := testExpression("CVE-trust-zero")
-		createVoters(t, db, 3, "zero-winner", expression, testAssessmentPrimary, 0.5, oldInstance())
-		losers := createVoters(t, db, 1, "zero-loser", expression, testAssessmentSecondary, 0.005, oldInstance())
-
-		require.NoError(t, service.UpdateRecommendations())
-
-		assert.InDelta(t, 0.0, getTrustScore(t, db, losers[0].ID), 1e-9)
-	})
-
-	t.Run("trust score decreases once per lost voting", func(t *testing.T) {
+	t.Run("dynamic trust score decreases once per lost voting", func(t *testing.T) {
 		firstExpression := testExpression("CVE-trust-multi-1")
 		secondExpression := testExpression("CVE-trust-multi-2")
 		createVoters(t, db, 3, "multi-winner-1", firstExpression, testAssessmentPrimary, 0.5, oldInstance())
@@ -293,8 +290,62 @@ func TestUpdateRecommendations_DecreasesTrustScoreOfLosers(t *testing.T) {
 
 		require.NoError(t, service.UpdateRecommendations())
 
-		assert.InDelta(t, 0.48, getTrustScore(t, db, loser.ID), 1e-9)
+		assert.InDelta(t, 0.98, getInstance(t, db, loser.ID).DynamicTrustScore, 1e-9)
 	})
+
+	t.Run("dynamic trust score does not drop below zero", func(t *testing.T) {
+		instance := createInstance(t, db, "zero-loser", 0.5, oldInstance())
+
+		// more lost votings than needed to reach 0
+		require.NoError(t, service.instanceService.RecalculateDynamicTrustScores(nil, map[uint]int{instance.ID: 150}))
+
+		assert.InDelta(t, 0.0, getInstance(t, db, instance.ID).DynamicTrustScore, 1e-9)
+	})
+}
+
+func TestUpdateRecommendations_DynamicTrustScoreIsRecalculatedFromOne(t *testing.T) {
+	service, db := setupRecommendationService(t)
+	expression := testExpression("CVE-recalculate")
+	createVoters(t, db, 3, "recalculate-winner", expression, testAssessmentPrimary, 0.5, oldInstance())
+	losers := createVoters(t, db, 1, "recalculate-loser", expression, testAssessmentSecondary, 0.5, oldInstance())
+	loserID := losers[0].ID
+
+	t.Run("repeated runs do not accumulate the decrease", func(t *testing.T) {
+		require.NoError(t, service.UpdateRecommendations())
+		require.NoError(t, service.UpdateRecommendations())
+		require.NoError(t, service.UpdateRecommendations())
+
+		assert.InDelta(t, 0.99, getInstance(t, db, loserID).DynamicTrustScore, 1e-9)
+	})
+
+	t.Run("instance recovers once it votes with the majority", func(t *testing.T) {
+		result := db.Model(&models.VEXRule{}).Where("instance_id = ?", loserID).Update("assessment", testAssessmentPrimary)
+		require.NoError(t, result.Error)
+		require.Equal(t, int64(1), result.RowsAffected)
+
+		require.NoError(t, service.UpdateRecommendations())
+
+		assert.InDelta(t, 1.0, getInstance(t, db, loserID).DynamicTrustScore, 1e-9)
+	})
+}
+
+func TestUpdateRecommendations_DynamicTrustScoreReducesVotingWeight(t *testing.T) {
+	service, db := setupRecommendationService(t)
+	expression := testExpression("CVE-dynamic-weight")
+
+	// by static trust the primary assessment would win (1.8 vs 1.0), but its instances
+	// lost many votings before: voting weight 2 * 0.9 * 0.1 = 0.18 vs 2 * 0.5 * 1 = 1.0
+	primary := createVoters(t, db, 2, "dynamic-primary", expression, testAssessmentPrimary, 0.9, oldInstance())
+	createVoters(t, db, 2, "dynamic-secondary", expression, testAssessmentSecondary, 0.5, oldInstance())
+	for _, instance := range primary {
+		setDynamicTrustScore(t, db, instance.ID, 0.1)
+	}
+
+	require.NoError(t, service.UpdateRecommendations())
+
+	recommendation, ok := findRecommendation(getRecommendations(t, db), expression)
+	require.True(t, ok)
+	assert.Equal(t, testAssessmentSecondary, recommendation.Assessment)
 }
 
 func TestUpdateRecommendations_StoresConfidenceScore(t *testing.T) {
@@ -442,7 +493,9 @@ func TestSecurity_TieBreaking(t *testing.T) {
 		_, ok := findRecommendation(getRecommendations(t, db), expression)
 		assert.False(t, ok)
 		for _, instance := range append(primary, secondary...) {
-			assert.InDelta(t, 0.5, getTrustScore(t, db, instance.ID), 1e-9)
+			stored := getInstance(t, db, instance.ID)
+			assert.InDelta(t, 0.5, stored.TrustScore, 1e-9)
+			assert.InDelta(t, 1.0, stored.DynamicTrustScore, 1e-9, "a tie must not decrease the dynamic trust score")
 		}
 	})
 
@@ -486,4 +539,19 @@ func TestSecurity_InstancesWithoutTrustAreIgnored(t *testing.T) {
 
 	_, ok := findRecommendation(getRecommendations(t, db), expression)
 	assert.False(t, ok, "instances without trust must not count towards the voter threshold")
+}
+
+func TestSecurity_InstancesWithoutDynamicTrustAreIgnored(t *testing.T) {
+	service, db := setupRecommendationService(t)
+	expression := testExpression("CVE-zero-dynamic-trust")
+	createVoters(t, db, 2, "trusted", expression, testAssessmentPrimary, 0.8, oldInstance())
+	untrusted := createVoters(t, db, 2, "untrusted", expression, testAssessmentPrimary, 0.8, oldInstance())
+	for _, instance := range untrusted {
+		setDynamicTrustScore(t, db, instance.ID, 0)
+	}
+
+	require.NoError(t, service.UpdateRecommendations())
+
+	_, ok := findRecommendation(getRecommendations(t, db), expression)
+	assert.False(t, ok, "instances with a dynamic trust score of 0 must not count towards the voter threshold")
 }

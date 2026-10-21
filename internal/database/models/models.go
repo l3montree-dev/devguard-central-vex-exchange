@@ -25,11 +25,16 @@ import (
 
 type Instance struct {
 	gorm.Model
-	Fingerprint string  `gorm:"uniqueIndex;not null"`
-	PublicKey   string  `gorm:"not null"`
-	Approved    bool    `gorm:"not null;default:false"`
-	Blocked     bool    `gorm:"not null;default:false"`
-	TrustScore  float64 `gorm:"not null;default:0.01"`
+	Fingerprint       string  `gorm:"uniqueIndex;not null"`
+	PublicKey         string  `gorm:"not null"`
+	Approved          bool    `gorm:"not null;default:false"`
+	Blocked           bool    `gorm:"not null;default:false"`
+	TrustScore        float64 `gorm:"not null;default:0.01"`
+	DynamicTrustScore float64 `gorm:"not null;default:1"`
+}
+
+func (instance Instance) VotingWeight() float64 {
+	return instance.TrustScore * instance.DynamicTrustScore
 }
 
 type VEXRule struct {
@@ -60,7 +65,9 @@ func (vexRule *VEXRule) GenerateSignature() string {
 	return utils.HashToUUID(fmt.Sprintf("%s/%s", vexRule.CELExpression, *vexRule.CVEScope)).String()
 }
 
-func (vexRule *VEXRule) BeforeSave(tx *gorm.DB) error {
+// BeforeCreate instead of BeforeSave: on an update of an empty model, the hook would set an ID
+// and GORM would restrict the update to this non-existing row
+func (vexRule *VEXRule) BeforeCreate(tx *gorm.DB) error {
 	vexRule.ID = vexRule.CalculateHash()
 	vexRule.VexRuleSignature = vexRule.GenerateSignature()
 	return nil
@@ -85,7 +92,7 @@ func (recommendation *Recommendation) CalculateHash() uuid.UUID {
 	return utils.HashToUUID(fmt.Sprintf("%s/%s", recommendation.CELExpression, *recommendation.CVEScope))
 }
 
-func (recommendation *Recommendation) BeforeSave(tx *gorm.DB) error {
+func (recommendation *Recommendation) BeforeCreate(tx *gorm.DB) error {
 	recommendation.ID = recommendation.CalculateHash()
 	return nil
 }

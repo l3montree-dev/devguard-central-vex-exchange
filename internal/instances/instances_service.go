@@ -2,6 +2,7 @@ package instances
 
 import (
 	"fmt"
+
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/constants"
 
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
@@ -55,12 +56,10 @@ func (service *InstanceService) Register(publicKey, fingerprint string) (models.
 	return instance, nil
 }
 
-func (service *InstanceService) UpdateTrustScores(tx *gorm.DB, instances []models.Instance, changedValue float64) error {
-	// index access, since range returns a copy of each instance
-	for i := range instances {
-		// the trust score is limited to the range [0, 1]
-		instances[i].TrustScore = min(max(instances[i].TrustScore+changedValue, 0), 1)
+func (service *InstanceService) RecalculateDynamicTrustScores(tx *gorm.DB, lostVotingsPerInstance map[uint]int) error {
+	dynamicTrustScores := make(map[uint]float64, len(lostVotingsPerInstance))
+	for instanceID, lostVotings := range lostVotingsPerInstance {
+		dynamicTrustScores[instanceID] = max(1-constants.TrustScoreDecreasePerLostVoting*float64(lostVotings), 0)
 	}
-
-	return service.instanceRepository.UpdateTrustScores(tx, instances)
+	return service.instanceRepository.ReplaceDynamicTrustScores(tx, dynamicTrustScores)
 }

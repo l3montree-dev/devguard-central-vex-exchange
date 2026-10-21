@@ -88,6 +88,7 @@ func TestRegister_CreatesUnapprovedInstanceWithInitialTrust(t *testing.T) {
 	assert.False(t, instance.Approved)
 	assert.False(t, instance.Blocked)
 	assert.InDelta(t, constants.InitialTrustScore, instance.TrustScore, 1e-9)
+	assert.InDelta(t, 1.0, instance.DynamicTrustScore, 1e-9, "a new instance has not lost any voting yet")
 	assert.False(t, instance.CreatedAt.IsZero(), "the registration date is needed for the minimum age")
 }
 

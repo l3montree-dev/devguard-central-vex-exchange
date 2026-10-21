@@ -60,12 +60,18 @@ func (repository *InstanceRepository) Save(tx *gorm.DB, instance *models.Instanc
 	return repository.GetDB(tx).Save(instance).Error
 }
 
-func (repository *InstanceRepository) UpdateTrustScores(tx *gorm.DB, instances []models.Instance) error {
-	for _, instance := range instances {
-		err := repository.GetDB(tx).Model(&models.Instance{}).Where("id = ?", instance.ID).Update("trust_score", instance.TrustScore).Error
+func (repository *InstanceRepository) ReplaceDynamicTrustScores(tx *gorm.DB, dynamicTrustScores map[uint]float64) error {
+	return repository.GetDB(tx).Transaction(func(tx *gorm.DB) error {
+		err := tx.Model(&models.Instance{}).Where("dynamic_trust_score <> ?", 1).Update("dynamic_trust_score", 1).Error
 		if err != nil {
 			return err
 		}
-	}
-	return nil
+		for instanceID, dynamicTrustScore := range dynamicTrustScores {
+			err := tx.Model(&models.Instance{}).Where("id = ?", instanceID).Update("dynamic_trust_score", dynamicTrustScore).Error
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

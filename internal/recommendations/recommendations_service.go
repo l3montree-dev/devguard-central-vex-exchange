@@ -15,8 +15,9 @@
 package recommendations
 
 import (
-	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/constants"
 	"time"
+
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/constants"
 
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/repositories"
@@ -79,27 +80,14 @@ func (service *RecommendationService) UpdateRecommendations() error {
 			return err
 		}
 
-		// Decrease the trust score of instances that voted against the winning assessment,
-		// once per lost voting
-		for instanceID, lostVotings := range lostVotingsPerInstance {
-			instance, ok := eligibleInstances[instanceID]
-			if !ok {
-				continue
-			}
-			decrease := -constants.TrustScoreDecreasePerLostVoting * float64(lostVotings)
-			if err := service.instanceService.UpdateTrustScores(tx, []models.Instance{instance}, decrease); err != nil {
-				return err
-			}
-		}
-
-		return nil
+		return service.instanceService.RecalculateDynamicTrustScores(tx, lostVotingsPerInstance)
 	})
 }
 
 func filterEligibleInstances(instances []models.Instance, now time.Time) map[uint]models.Instance {
 	eligible := make(map[uint]models.Instance)
 	for _, instance := range instances {
-		if instance.Blocked || instance.TrustScore <= 0 || now.Sub(instance.CreatedAt) < constants.MinimumInstanceAge {
+		if instance.Blocked || instance.VotingWeight() <= 0 || now.Sub(instance.CreatedAt) < constants.MinimumInstanceAge {
 			continue
 		}
 		eligible[instance.ID] = instance
@@ -108,7 +96,7 @@ func filterEligibleInstances(instances []models.Instance, now time.Time) map[uin
 }
 
 func vote(vexRuleGroup []models.VEXRule, eligibleInstances map[uint]models.Instance) (models.Recommendation, []uint, bool) {
-	// sum up the trust scores per assessment, counting only eligible instances
+	// sum up the voting weights per assessment, counting only eligible instances
 	weightPerAssessment := make(map[string]float64)
 	var votes []models.VEXRule
 	var totalWeight float64
@@ -118,8 +106,8 @@ func vote(vexRuleGroup []models.VEXRule, eligibleInstances map[uint]models.Insta
 			continue
 		}
 		votes = append(votes, vexRule)
-		weightPerAssessment[vexRule.Assessment] += instance.TrustScore
-		totalWeight += instance.TrustScore
+		weightPerAssessment[vexRule.Assessment] += instance.VotingWeight()
+		totalWeight += instance.VotingWeight()
 	}
 
 	if len(votes) < constants.MinimumVotersForRecommendation || totalWeight == 0 {
