@@ -23,14 +23,21 @@ import (
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+type InstanceStatus string
+
+const (
+	InstanceStatusPending  InstanceStatus = "pending"
+	InstanceStatusApproved InstanceStatus = "approved"
+	InstanceStatusBlocked  InstanceStatus = "blocked"
+)
+
 type Instance struct {
 	gorm.Model
-	Fingerprint       string  `gorm:"uniqueIndex;not null"`
-	PublicKey         string  `gorm:"not null"`
-	Approved          bool    `gorm:"not null;default:false"`
-	Blocked           bool    `gorm:"not null;default:false"`
-	TrustScore        float64 `gorm:"not null;default:0.01"`
-	DynamicTrustScore float64 `gorm:"not null;default:1"`
+	Fingerprint       string         `gorm:"uniqueIndex;not null"`
+	PublicKey         string         `gorm:"not null"`
+	Status            InstanceStatus `gorm:"type:text;not null;default:'pending'"`
+	TrustScore        float64        `gorm:"not null;default:0.01"`
+	DynamicTrustScore float64        `gorm:"not null;default:1"`
 }
 
 func (instance Instance) VotingWeight() float64 {
@@ -65,8 +72,6 @@ func (vexRule *VEXRule) GenerateSignature() string {
 	return utils.HashToUUID(fmt.Sprintf("%s/%s", vexRule.CELExpression, *vexRule.CVEScope)).String()
 }
 
-// BeforeCreate instead of BeforeSave: on an update of an empty model, the hook would set an ID
-// and GORM would restrict the update to this non-existing row
 func (vexRule *VEXRule) BeforeCreate(tx *gorm.DB) error {
 	vexRule.ID = vexRule.CalculateHash()
 	vexRule.VexRuleSignature = vexRule.GenerateSignature()

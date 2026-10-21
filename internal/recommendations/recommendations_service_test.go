@@ -517,7 +517,7 @@ func TestSecurity_BlockedInstancesAreIgnored(t *testing.T) {
 	expression := testExpression("CVE-blocked")
 	createVoters(t, db, 2, "active", expression, testAssessmentPrimary, 0.8, oldInstance())
 	blocked := createVoters(t, db, 1, "blocked", expression, testAssessmentPrimary, 0.8, oldInstance())
-	require.NoError(t, db.Model(&models.Instance{}).Where("id = ?", blocked[0].ID).Update("blocked", true).Error)
+	require.NoError(t, db.Model(&models.Instance{}).Where("id = ?", blocked[0].ID).Update("status", models.InstanceStatusBlocked).Error)
 
 	require.NoError(t, service.UpdateRecommendations())
 

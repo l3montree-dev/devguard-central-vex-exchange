@@ -46,7 +46,7 @@ func InstanceAuthMiddleware(instanceRepository *repositories.InstanceRepository)
 			if err != nil {
 				return err
 			}
-			if instance.Blocked {
+			if instance.Status == models.InstanceStatusBlocked {
 				return echo.NewHTTPError(http.StatusForbidden, "instance is blocked")
 			}
 

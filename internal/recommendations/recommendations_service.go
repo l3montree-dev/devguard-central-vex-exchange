@@ -87,7 +87,7 @@ func (service *RecommendationService) UpdateRecommendations() error {
 func filterEligibleInstances(instances []models.Instance, now time.Time) map[uint]models.Instance {
 	eligible := make(map[uint]models.Instance)
 	for _, instance := range instances {
-		if instance.Blocked || instance.VotingWeight() <= 0 || now.Sub(instance.CreatedAt) < constants.MinimumInstanceAge {
+		if instance.Status == models.InstanceStatusBlocked || instance.VotingWeight() <= 0 || now.Sub(instance.CreatedAt) < constants.MinimumInstanceAge {
 			continue
 		}
 		eligible[instance.ID] = instance

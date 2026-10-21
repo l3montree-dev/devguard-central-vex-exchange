@@ -82,11 +82,15 @@ func setupInstanceAuth(t *testing.T) (*echo.Echo, *gorm.DB) {
 
 func createInstance(t *testing.T, db *gorm.DB, publicKey string, blocked bool) models.Instance {
 	t.Helper()
+	status := models.InstanceStatusPending
+	if blocked {
+		status = models.InstanceStatusBlocked
+	}
 	instance := models.Instance{
 		Fingerprint: utils.FingerprintOfPublicKey(publicKey),
 		PublicKey:   publicKey,
 		TrustScore:  0.5,
-		Blocked:     blocked,
+		Status:      status,
 	}
 	require.NoError(t, db.Create(&instance).Error)
 	return instance

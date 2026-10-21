@@ -85,8 +85,7 @@ func TestRegister_CreatesUnapprovedInstanceWithInitialTrust(t *testing.T) {
 	var instance models.Instance
 	require.NoError(t, db.Where("fingerprint = ?", fingerprint).First(&instance).Error)
 	assert.Equal(t, publicKey, instance.PublicKey)
-	assert.False(t, instance.Approved)
-	assert.False(t, instance.Blocked)
+	assert.Equal(t, models.InstanceStatusPending, instance.Status)
 	assert.InDelta(t, constants.InitialTrustScore, instance.TrustScore, 1e-9)
 	assert.InDelta(t, 1.0, instance.DynamicTrustScore, 1e-9, "a new instance has not lost any voting yet")
 	assert.False(t, instance.CreatedAt.IsZero(), "the registration date is needed for the minimum age")
@@ -119,14 +118,14 @@ func TestSecurity_Register_RejectsAlreadyRegisteredKey(t *testing.T) {
 	})
 
 	t.Run("blocked key cannot be registered again", func(t *testing.T) {
-		require.NoError(t, db.Model(&models.Instance{}).Where("fingerprint = ?", fingerprint).Update("blocked", true).Error)
+		require.NoError(t, db.Model(&models.Instance{}).Where("fingerprint = ?", fingerprint).Update("status", models.InstanceStatusBlocked).Error)
 
 		response := postSignedRegister(t, e, privateKey, publicKey, body)
 		assert.Equal(t, http.StatusInternalServerError, response.Code)
 
 		var instance models.Instance
 		require.NoError(t, db.Where("fingerprint = ?", fingerprint).First(&instance).Error)
-		assert.True(t, instance.Blocked, "the instance must stay blocked")
+		assert.Equal(t, models.InstanceStatusBlocked, instance.Status, "the instance must stay blocked")
 	})
 }
 
