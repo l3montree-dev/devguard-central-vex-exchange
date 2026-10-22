@@ -97,7 +97,7 @@ func filterEligibleInstances(instances []models.Instance, now time.Time) map[uin
 
 func vote(vexRuleGroup []models.VEXRule, eligibleInstances map[uint]models.Instance) (models.Recommendation, []uint, bool) {
 	// sum up the voting weights per assessment, counting only eligible instances
-	weightPerAssessment := make(map[string]float64)
+	weightPerAssessment := make(map[models.VulnEventType]float64)
 	var votes []models.VEXRule
 	var totalWeight float64
 	for _, vexRule := range vexRuleGroup {
@@ -106,7 +106,7 @@ func vote(vexRuleGroup []models.VEXRule, eligibleInstances map[uint]models.Insta
 			continue
 		}
 		votes = append(votes, vexRule)
-		weightPerAssessment[vexRule.Assessment] += instance.VotingWeight()
+		weightPerAssessment[vexRule.EventType] += instance.VotingWeight()
 		totalWeight += instance.VotingWeight()
 	}
 
@@ -115,7 +115,7 @@ func vote(vexRuleGroup []models.VEXRule, eligibleInstances map[uint]models.Insta
 	}
 
 	// determine the strongest and the second strongest assessment
-	var winner string
+	var winner models.VulnEventType
 	var winnerWeight, runnerUpWeight float64
 	for assessment, weight := range weightPerAssessment {
 		if weight > winnerWeight {
@@ -135,16 +135,18 @@ func vote(vexRuleGroup []models.VEXRule, eligibleInstances map[uint]models.Insta
 
 	var loserInstanceIDs []uint
 	for _, vexRule := range votes {
-		if vexRule.Assessment != winner {
+		if vexRule.EventType != winner {
 			loserInstanceIDs = append(loserInstanceIDs, vexRule.InstanceID)
 		}
 	}
 
 	return models.Recommendation{
-		CVEScope:        votes[0].CVEScope,
-		CELExpression:   votes[0].CELExpression,
-		Assessment:      winner,
-		ConfidenceScore: calculateConfidenceScore(winnerWeight, winnerShare),
+		CVEScope:                votes[0].CVEScope,
+		CELExpression:           votes[0].CELExpression,
+		EventType:               winner,
+		Justification:           votes[0].Justification,
+		MechanicalJustification: votes[0].MechanicalJustification,
+		ConfidenceScore:         calculateConfidenceScore(winnerWeight, winnerShare),
 	}, loserInstanceIDs, true
 }
 

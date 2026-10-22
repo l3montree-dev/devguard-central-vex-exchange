@@ -25,19 +25,20 @@ import (
 // --- Test constants and helpers ---
 
 const (
-	testAssessmentPrimary   = "component_not_present"
-	testAssessmentSecondary = "vulnerable_code_not_present"
+	// the event type is the assessment the instances vote on
+	testAssessmentPrimary   = models.EventTypeFalsePositive
+	testAssessmentSecondary = models.EventTypeAccepted
 )
 
-func makeVexRule(cveScope *string, expression, assessment string) models.VEXRule {
+func makeVexRule(cveScope *string, expression string, assessment models.VulnEventType) models.VEXRule {
 	return models.VEXRule{
 		CVEScope:      cveScope,
 		CELExpression: expression,
-		Assessment:    assessment,
+		EventType:     assessment,
 	}
 }
 
-func makeVexRules(n int, expression, assessment string) []models.VEXRule {
+func makeVexRules(n int, expression string, assessment models.VulnEventType) []models.VEXRule {
 	var rules []models.VEXRule
 	for range n {
 		rules = append(rules, makeVexRule(nil, expression, assessment))
@@ -145,7 +146,7 @@ func TestConsistencyCheck_AgreeingRulesAreReducedToOne(t *testing.T) {
 	consistent, err := consistencyCheckVEXRules(rules)
 	require.NoError(t, err)
 	require.Len(t, consistent, 1)
-	assert.Equal(t, testAssessmentPrimary, consistent[0].Assessment)
+	assert.Equal(t, testAssessmentPrimary, consistent[0].EventType)
 }
 
 func TestConsistencyCheck_DominanceThreshold(t *testing.T) {
@@ -153,11 +154,11 @@ func TestConsistencyCheck_DominanceThreshold(t *testing.T) {
 		name      string
 		primary   int
 		secondary int
-		expected  []string
+		expected  []models.VulnEventType
 	}{
-		{"4 vs 1 (80 %) keeps the dominant assessment", 4, 1, []string{testAssessmentPrimary}},
-		{"1 vs 4 (80 %) keeps the dominant assessment", 1, 4, []string{testAssessmentSecondary}},
-		{"9 vs 1 (90 %) keeps the dominant assessment", 9, 1, []string{testAssessmentPrimary}},
+		{"4 vs 1 (80 %) keeps the dominant assessment", 4, 1, []models.VulnEventType{testAssessmentPrimary}},
+		{"1 vs 4 (80 %) keeps the dominant assessment", 1, 4, []models.VulnEventType{testAssessmentSecondary}},
+		{"9 vs 1 (90 %) keeps the dominant assessment", 9, 1, []models.VulnEventType{testAssessmentPrimary}},
 		{"3 vs 1 (75 %) drops the group", 3, 1, nil},
 		{"1 vs 1 (50 %) drops the group", 1, 1, nil},
 	}
@@ -172,9 +173,9 @@ func TestConsistencyCheck_DominanceThreshold(t *testing.T) {
 			consistent, err := consistencyCheckVEXRules(rules)
 			require.NoError(t, err)
 
-			var assessments []string
+			var assessments []models.VulnEventType
 			for _, rule := range consistent {
-				assessments = append(assessments, rule.Assessment)
+				assessments = append(assessments, rule.EventType)
 			}
 			assert.Equal(t, tc.expected, assessments)
 		})
@@ -239,4 +240,54 @@ func TestSecurity_ConsistencyCheckAfterNormalization(t *testing.T) {
 	consistent, err := consistencyCheckVEXRules(rules)
 	require.NoError(t, err)
 	assert.Empty(t, consistent, "a 50/50 contradiction must not be submitted")
+}
+
+// --- filterAllowedAssessments tests ---
+
+func TestIsAllowedAssessment(t *testing.T) {
+	cases := []struct {
+		name                    string
+		eventType               models.VulnEventType
+		mechanicalJustification models.MechanicalJustificationType
+		allowed                 bool
+	}{
+		{"accepted without justification", models.EventTypeAccepted, "", true},
+		{"false positive: component not present", models.EventTypeFalsePositive, models.ComponentNotPresent, true},
+		{"false positive: vulnerable code not present", models.EventTypeFalsePositive, models.VulnerableCodeNotPresent, true},
+		{"false positive: not in execute path", models.EventTypeFalsePositive, models.VulnerableCodeNotInExecutePath, true},
+		{"false positive: cannot be controlled by adversary", models.EventTypeFalsePositive, models.VulnerableCodeCannotBeControlledByAdversary, true},
+		{"false positive: inline mitigations", models.EventTypeFalsePositive, models.InlineMitigationsAlreadyExist, true},
+		{"false positive without justification", models.EventTypeFalsePositive, "", false},
+		{"false positive with unknown justification", models.EventTypeFalsePositive, "quatsch", false},
+		{"unknown event type", "irgendwas", "", false},
+		{"other DevGuard event type", "reopened", "", false},
+		{"empty event type", "", models.ComponentNotPresent, false},
+		{"event type with different case", "FalsePositive", models.ComponentNotPresent, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rule := models.VEXRule{
+				CELExpression:           `a && b`,
+				EventType:               tc.eventType,
+				MechanicalJustification: tc.mechanicalJustification,
+			}
+			assert.Equal(t, tc.allowed, isAllowedAssessment(rule))
+		})
+	}
+}
+
+func TestSecurity_FilterAllowedAssessments_DropsOnlyInvalidRules(t *testing.T) {
+	rules := []models.VEXRule{
+		{CELExpression: `a`, EventType: models.EventTypeAccepted},
+		{CELExpression: `b`, EventType: "irgendwas"},
+		{CELExpression: `c`, EventType: models.EventTypeFalsePositive, MechanicalJustification: models.ComponentNotPresent},
+		{CELExpression: `d`, EventType: models.EventTypeFalsePositive, MechanicalJustification: "quatsch"},
+	}
+
+	allowed := filterAllowedAssessments(rules)
+
+	require.Len(t, allowed, 2)
+	assert.Equal(t, `a`, allowed[0].CELExpression)
+	assert.Equal(t, `c`, allowed[1].CELExpression)
 }

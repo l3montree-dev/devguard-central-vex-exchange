@@ -33,8 +33,9 @@ import (
 // --- Test constants and helpers ---
 
 const (
-	testAssessmentPrimary   = "component_not_present"
-	testAssessmentSecondary = "vulnerable_code_not_present"
+	// the event type is the assessment the instances vote on
+	testAssessmentPrimary   = models.EventTypeFalsePositive
+	testAssessmentSecondary = models.EventTypeAccepted
 )
 
 func oldInstance() time.Time {
@@ -88,13 +89,13 @@ func createInstance(t *testing.T, db *gorm.DB, name string, trustScore float64, 
 	return instance
 }
 
-func createVexRule(t *testing.T, db *gorm.DB, instanceID uint, cveScope *string, expression, assessment string) models.VEXRule {
+func createVexRule(t *testing.T, db *gorm.DB, instanceID uint, cveScope *string, expression string, assessment models.VulnEventType) models.VEXRule {
 	t.Helper()
 	rule := models.VEXRule{
 		InstanceID:    instanceID,
 		CVEScope:      cveScope,
 		CELExpression: expression,
-		Assessment:    assessment,
+		EventType:     assessment,
 	}
 	require.NoError(t, db.Create(&rule).Error)
 	return rule
@@ -102,7 +103,7 @@ func createVexRule(t *testing.T, db *gorm.DB, instanceID uint, cveScope *string,
 
 // createVoters creates n distinct instances that each submitted one rule
 // with the given assessment for the candidate identified by expression.
-func createVoters(t *testing.T, db *gorm.DB, n int, prefix, expression, assessment string, trustScore float64, createdAt time.Time) []models.Instance {
+func createVoters(t *testing.T, db *gorm.DB, n int, prefix, expression string, assessment models.VulnEventType, trustScore float64, createdAt time.Time) []models.Instance {
 	t.Helper()
 	var voters []models.Instance
 	for i := range n {
@@ -154,7 +155,7 @@ func TestUpdateRecommendations_UniformVote(t *testing.T) {
 	require.Len(t, recommendations, 1)
 	assert.Equal(t, expression, recommendations[0].CELExpression)
 	assert.Nil(t, recommendations[0].CVEScope)
-	assert.Equal(t, testAssessmentPrimary, recommendations[0].Assessment)
+	assert.Equal(t, testAssessmentPrimary, recommendations[0].EventType)
 }
 
 func TestUpdateRecommendations_HigherTrustscoreWins(t *testing.T) {
@@ -181,7 +182,7 @@ func TestUpdateRecommendations_HigherTrustscoreWins(t *testing.T) {
 
 			recommendation, ok := findRecommendation(getRecommendations(t, db), expression)
 			require.True(t, ok)
-			assert.Equal(t, testAssessmentPrimary, recommendation.Assessment, "higher trust score votes should win")
+			assert.Equal(t, testAssessmentPrimary, recommendation.EventType, "higher trust score votes should win")
 		})
 	}
 }
@@ -198,7 +199,7 @@ func TestUpdateRecommendations_QuantityVsQuality(t *testing.T) {
 
 		recommendation, ok := findRecommendation(getRecommendations(t, db), expression)
 		require.True(t, ok)
-		assert.Equal(t, testAssessmentPrimary, recommendation.Assessment)
+		assert.Equal(t, testAssessmentPrimary, recommendation.EventType)
 	})
 
 	t.Run("many moderate-trust voters beat few high-trust voters", func(t *testing.T) {
@@ -210,7 +211,7 @@ func TestUpdateRecommendations_QuantityVsQuality(t *testing.T) {
 
 		recommendation, ok := findRecommendation(getRecommendations(t, db), expression)
 		require.True(t, ok)
-		assert.Equal(t, testAssessmentSecondary, recommendation.Assessment)
+		assert.Equal(t, testAssessmentSecondary, recommendation.EventType)
 	})
 }
 
@@ -232,10 +233,10 @@ func TestUpdateRecommendations_GroupsByCVEScopeAndExpression(t *testing.T) {
 	require.Len(t, recommendations, 2)
 	for _, recommendation := range recommendations {
 		if recommendation.CVEScope == nil {
-			assert.Equal(t, testAssessmentPrimary, recommendation.Assessment)
+			assert.Equal(t, testAssessmentPrimary, recommendation.EventType)
 		} else {
 			assert.Equal(t, cveScope, *recommendation.CVEScope)
-			assert.Equal(t, testAssessmentSecondary, recommendation.Assessment)
+			assert.Equal(t, testAssessmentSecondary, recommendation.EventType)
 		}
 	}
 }
@@ -244,7 +245,7 @@ func TestUpdateRecommendations_ReplacesPreviousRecommendations(t *testing.T) {
 	service, db := setupRecommendationService(t)
 	stale := models.Recommendation{
 		CELExpression:   testExpression("CVE-stale"),
-		Assessment:      testAssessmentPrimary,
+		EventType:       testAssessmentPrimary,
 		ConfidenceScore: 0.5,
 	}
 	require.NoError(t, db.Create(&stale).Error)
@@ -319,7 +320,7 @@ func TestUpdateRecommendations_DynamicTrustScoreIsRecalculatedFromOne(t *testing
 	})
 
 	t.Run("instance recovers once it votes with the majority", func(t *testing.T) {
-		result := db.Model(&models.VEXRule{}).Where("instance_id = ?", loserID).Update("assessment", testAssessmentPrimary)
+		result := db.Model(&models.VEXRule{}).Where("instance_id = ?", loserID).Update("event_type", testAssessmentPrimary)
 		require.NoError(t, result.Error)
 		require.Equal(t, int64(1), result.RowsAffected)
 
@@ -345,7 +346,7 @@ func TestUpdateRecommendations_DynamicTrustScoreReducesVotingWeight(t *testing.T
 
 	recommendation, ok := findRecommendation(getRecommendations(t, db), expression)
 	require.True(t, ok)
-	assert.Equal(t, testAssessmentSecondary, recommendation.Assessment)
+	assert.Equal(t, testAssessmentSecondary, recommendation.EventType)
 }
 
 func TestUpdateRecommendations_StoresConfidenceScore(t *testing.T) {

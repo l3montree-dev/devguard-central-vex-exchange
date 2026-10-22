@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/repositories"
 	"github.com/labstack/echo/v4"
 )
@@ -33,10 +34,12 @@ func NewRecommendationController(recommendationRepository *repositories.Recommen
 }
 
 type recommendationDTO struct {
-	CVEScope        *string `json:"cveScope"`
-	CELExpression   string  `json:"celExpression"`
-	Assessment      string  `json:"assessment"`
-	ConfidenceScore float64 `json:"confidenceScore"`
+	CVEScope                *string                            `json:"cveScope"`
+	CELExpression           string                             `json:"celExpression"`
+	ConfidenceScore         float64                            `json:"confidenceScore"`
+	Justification           string                             `json:"justification"`
+	EventType               models.VulnEventType               `json:"eventType"`
+	MechanicalJustification models.MechanicalJustificationType `json:"mechanicalJustification"`
 }
 
 func (controller *RecommendationController) GetAll(ctx echo.Context) error {
@@ -49,10 +52,12 @@ func (controller *RecommendationController) GetAll(ctx echo.Context) error {
 	response := make([]recommendationDTO, 0, len(recommendations))
 	for _, recommendation := range recommendations {
 		response = append(response, recommendationDTO{
-			CVEScope:        recommendation.CVEScope,
-			CELExpression:   recommendation.CELExpression,
-			Assessment:      recommendation.Assessment,
-			ConfidenceScore: recommendation.ConfidenceScore,
+			CVEScope:                recommendation.CVEScope,
+			CELExpression:           recommendation.CELExpression,
+			EventType:               recommendation.EventType,
+			Justification:           recommendation.Justification,
+			MechanicalJustification: recommendation.MechanicalJustification,
+			ConfidenceScore:         recommendation.ConfidenceScore,
 		})
 	}
 	return ctx.JSON(http.StatusOK, response)

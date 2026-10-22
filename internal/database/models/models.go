@@ -31,6 +31,23 @@ const (
 	InstanceStatusBlocked  InstanceStatus = "blocked"
 )
 
+type MechanicalJustificationType string
+
+const (
+	ComponentNotPresent                         MechanicalJustificationType = "component_not_present"
+	VulnerableCodeNotPresent                    MechanicalJustificationType = "vulnerable_code_not_present"
+	VulnerableCodeNotInExecutePath              MechanicalJustificationType = "vulnerable_code_not_in_execute_path"
+	VulnerableCodeCannotBeControlledByAdversary MechanicalJustificationType = "vulnerable_code_cannot_be_controlled_by_adversary"
+	InlineMitigationsAlreadyExist               MechanicalJustificationType = "inline_mitigations_already_exist"
+)
+
+type VulnEventType string
+
+const (
+	EventTypeAccepted      VulnEventType = "accepted"
+	EventTypeFalsePositive VulnEventType = "falsePositive"
+)
+
 type Instance struct {
 	gorm.Model
 	Fingerprint       string         `gorm:"uniqueIndex;not null"`
@@ -53,7 +70,10 @@ type VEXRule struct {
 
 	CVEScope      *string `gorm:"type:text"`
 	CELExpression string  `gorm:"type:text;not null"`
-	Assessment    string  `gorm:"type:text;not null"`
+
+	Justification           string                      `gorm:"type:text"`
+	MechanicalJustification MechanicalJustificationType `json:"mechanicalJustification" gorm:"type:text;"`
+	EventType               VulnEventType               `json:"eventType" gorm:"type:text;not null;"`
 
 	UpdatedAt time.Time
 }
@@ -83,7 +103,10 @@ type Recommendation struct {
 
 	CVEScope      *string `gorm:"type:text"`
 	CELExpression string  `gorm:"type:text;not null"`
-	Assessment    string  `gorm:"type:text;not null"`
+
+	Justification           string                      `gorm:"type:text"`
+	MechanicalJustification MechanicalJustificationType `json:"mechanicalJustification" gorm:"type:text;"`
+	EventType               VulnEventType               `json:"eventType" gorm:"type:text;not null;"`
 
 	ConfidenceScore float64 `gorm:"not null"`
 
