@@ -49,8 +49,8 @@ func setupRegisterEndpoint(t *testing.T) (*echo.Echo, *gorm.DB) {
 	return e, db
 }
 
-func registerBody(publicKey, fingerprint string) string {
-	return `{"publicKey":"` + publicKey + `","fingerprint":"` + fingerprint + `"}`
+func registerBody(publicKey string) string {
+	return `{"publicKey":"` + publicKey + `"}`
 }
 
 // postSignedRegister sends a registration request signed with the given private key.
@@ -78,7 +78,7 @@ func TestRegister_CreatesUnapprovedInstanceWithInitialTrust(t *testing.T) {
 	privateKey, publicKey := testutils.GenerateKey(t)
 	fingerprint := utils.FingerprintOfPublicKey(publicKey)
 
-	response := postSignedRegister(t, e, privateKey, publicKey, registerBody(publicKey, fingerprint))
+	response := postSignedRegister(t, e, privateKey, publicKey, registerBody(publicKey))
 
 	require.Equal(t, http.StatusCreated, response.Code)
 	assert.Empty(t, response.Body.String())
@@ -96,7 +96,7 @@ func TestRegister_DifferentKeysCreateDifferentInstances(t *testing.T) {
 
 	for range 3 {
 		privateKey, publicKey := testutils.GenerateKey(t)
-		response := postSignedRegister(t, e, privateKey, publicKey, registerBody(publicKey, utils.FingerprintOfPublicKey(publicKey)))
+		response := postSignedRegister(t, e, privateKey, publicKey, registerBody(publicKey))
 		require.Equal(t, http.StatusCreated, response.Code)
 	}
 
@@ -107,7 +107,7 @@ func TestSecurity_Register_RejectsAlreadyRegisteredKey(t *testing.T) {
 	e, db := setupRegisterEndpoint(t)
 	privateKey, publicKey := testutils.GenerateKey(t)
 	fingerprint := utils.FingerprintOfPublicKey(publicKey)
-	body := registerBody(publicKey, fingerprint)
+	body := registerBody(publicKey)
 	require.Equal(t, http.StatusCreated, postSignedRegister(t, e, privateKey, publicKey, body).Code)
 
 	t.Run("second registration is rejected", func(t *testing.T) {
@@ -129,23 +129,26 @@ func TestSecurity_Register_RejectsAlreadyRegisteredKey(t *testing.T) {
 	})
 }
 
-func TestSecurity_Register_RejectsFingerprintMismatch(t *testing.T) {
+func TestSecurity_Register_DerivesFingerprintFromPublicKey(t *testing.T) {
 	e, db := setupRegisterEndpoint(t)
 	privateKey, publicKey := testutils.GenerateKey(t)
 	_, otherPublicKey := testutils.GenerateKey(t)
 
-	response := postSignedRegister(t, e, privateKey, publicKey, registerBody(publicKey, utils.FingerprintOfPublicKey(otherPublicKey)))
+	// a fingerprint sent by the client is ignored, so it cannot claim the fingerprint of another key
+	body := `{"publicKey":"` + publicKey + `","fingerprint":"` + utils.FingerprintOfPublicKey(otherPublicKey) + `"}`
+	response := postSignedRegister(t, e, privateKey, publicKey, body)
 
-	assert.Equal(t, http.StatusInternalServerError, response.Code)
-	assert.NotContains(t, response.Body.String(), "fingerprint", "the reason must not be returned to the client")
-	assert.Equal(t, int64(0), countInstances(t, db))
+	require.Equal(t, http.StatusCreated, response.Code)
+	var instance models.Instance
+	require.NoError(t, db.Where("public_key = ?", publicKey).First(&instance).Error)
+	assert.Equal(t, utils.FingerprintOfPublicKey(publicKey), instance.Fingerprint)
 }
 
 func TestSecurity_Register_RejectsUnsignedRequest(t *testing.T) {
 	e, db := setupRegisterEndpoint(t)
 	_, publicKey := testutils.GenerateKey(t)
 
-	request := httptest.NewRequest(http.MethodPost, "/instances/register", strings.NewReader(registerBody(publicKey, utils.FingerprintOfPublicKey(publicKey))))
+	request := httptest.NewRequest(http.MethodPost, "/instances/register", strings.NewReader(registerBody(publicKey)))
 	request.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	recorder := httptest.NewRecorder()
 	e.ServeHTTP(recorder, request)
@@ -159,7 +162,7 @@ func TestSecurity_Register_RejectsKeyOfSomeoneElse(t *testing.T) {
 	_, victimPublicKey := testutils.GenerateKey(t)
 	attackerPrivateKey, attackerPublicKey := testutils.GenerateKey(t)
 
-	body := registerBody(victimPublicKey, utils.FingerprintOfPublicKey(victimPublicKey))
+	body := registerBody(victimPublicKey)
 	response := postSignedRegister(t, e, attackerPrivateKey, attackerPublicKey, body)
 
 	assert.Equal(t, http.StatusUnauthorized, response.Code)

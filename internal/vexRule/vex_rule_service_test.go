@@ -183,8 +183,6 @@ func TestConsistencyCheck_DominanceThreshold(t *testing.T) {
 }
 
 func TestConsistencyCheck_DifferentConditionsAreNoContradiction(t *testing.T) {
-	cveScope := "CVE-2025-0001"
-
 	t.Run("different expressions", func(t *testing.T) {
 		rules := []models.VEXRule{
 			makeVexRule(nil, `a && b`, testAssessmentPrimary),
@@ -196,16 +194,19 @@ func TestConsistencyCheck_DifferentConditionsAreNoContradiction(t *testing.T) {
 		assert.Len(t, consistent, 2)
 	})
 
-	t.Run("same expression with and without CVE scope", func(t *testing.T) {
-		rules := []models.VEXRule{
-			makeVexRule(nil, `a && b`, testAssessmentPrimary),
-			makeVexRule(&cveScope, `a && b`, testAssessmentSecondary),
-		}
+}
 
-		consistent, err := consistencyCheckVEXRules(rules)
-		require.NoError(t, err)
-		assert.Len(t, consistent, 2)
-	})
+func TestConsistencyCheck_CVEScopeIsNoPartOfTheCondition(t *testing.T) {
+	// the scope is derived from the expression, so the same expression is the same condition
+	cveScope := "CVE-2025-0001"
+	rules := []models.VEXRule{
+		makeVexRule(nil, `a && b`, testAssessmentPrimary),
+		makeVexRule(&cveScope, `a && b`, testAssessmentSecondary),
+	}
+
+	consistent, err := consistencyCheckVEXRules(rules)
+	require.NoError(t, err)
+	assert.Empty(t, consistent, "the contradiction has no dominant assessment")
 }
 
 func TestConsistencyCheck_KeepsOrderOfFirstOccurrence(t *testing.T) {

@@ -35,16 +35,13 @@ func NewInstanceService(instanceRepository *repositories.InstanceRepository) *In
 	}
 }
 
-func (service *InstanceService) Register(publicKey, fingerprint string) (models.Instance, error) {
+func (service *InstanceService) Register(publicKey string) (models.Instance, error) {
 	if err := utils.ValidatePublicKey(publicKey); err != nil {
 		return models.Instance{}, fmt.Errorf("invalid public key: %w", err)
 	}
-	if utils.FingerprintOfPublicKey(publicKey) != fingerprint {
-		return models.Instance{}, fmt.Errorf("fingerprint does not match the public key")
-	}
 
 	instance := models.Instance{
-		Fingerprint: fingerprint,
+		Fingerprint: utils.FingerprintOfPublicKey(publicKey),
 		PublicKey:   publicKey,
 		TrustScore:  constants.InitialTrustScore,
 	}

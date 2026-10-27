@@ -215,30 +215,26 @@ func TestUpdateRecommendations_QuantityVsQuality(t *testing.T) {
 	})
 }
 
-func TestUpdateRecommendations_GroupsByCVEScopeAndExpression(t *testing.T) {
+func TestUpdateRecommendations_GroupsByExpressionOnly(t *testing.T) {
 	service, db := setupRecommendationService(t)
 	expression := testExpression("CVE-2025-0002")
 	cveScope := "CVE-2025-0002"
 
-	// same expression, but with and without CVE scope: two different candidates
+	// the same expression is one candidate, even if it was stored with and without scope
 	for i := range 3 {
 		instance := createInstance(t, db, fmt.Sprintf("voter-%d", i), 0.5, oldInstance())
-		createVexRule(t, db, instance.ID, nil, expression, testAssessmentPrimary)
-		createVexRule(t, db, instance.ID, &cveScope, expression, testAssessmentSecondary)
+		var scope *string
+		if i%2 == 0 {
+			scope = &cveScope
+		}
+		createVexRule(t, db, instance.ID, scope, expression, testAssessmentPrimary)
 	}
 
 	require.NoError(t, service.UpdateRecommendations())
 
 	recommendations := getRecommendations(t, db)
-	require.Len(t, recommendations, 2)
-	for _, recommendation := range recommendations {
-		if recommendation.CVEScope == nil {
-			assert.Equal(t, testAssessmentPrimary, recommendation.EventType)
-		} else {
-			assert.Equal(t, cveScope, *recommendation.CVEScope)
-			assert.Equal(t, testAssessmentSecondary, recommendation.EventType)
-		}
-	}
+	require.Len(t, recommendations, 1, "the three votes must not be split by the scope")
+	assert.Equal(t, testAssessmentPrimary, recommendations[0].EventType)
 }
 
 func TestUpdateRecommendations_ReplacesPreviousRecommendations(t *testing.T) {

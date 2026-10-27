@@ -24,7 +24,7 @@ import (
 )
 
 func normalizeCELExpression(celExpression string) (string, error) {
-	env, err := cel.NewEnv()
+	env, err := cel.NewEnv(cel.EnableMacroCallTracking())
 	if err != nil {
 		panic(fmt.Sprintf("could not create CEL environment: %v", err))
 	}

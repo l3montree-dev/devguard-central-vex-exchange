@@ -31,9 +31,9 @@ func NewInstanceController(instanceService *InstanceService) *InstanceController
 	}
 }
 
+// the fingerprint is not part of the request, the server derives it from the public key
 type registerRequest struct {
-	PublicKey   string `json:"publicKey"`
-	Fingerprint string `json:"fingerprint"`
+	PublicKey string `json:"publicKey"`
 }
 
 // Register handles POST /instances/register
@@ -43,7 +43,7 @@ func (controller *InstanceController) Register(ctx echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body").WithInternal(err)
 	}
 
-	instance, err := controller.instanceService.Register(request.PublicKey, request.Fingerprint)
+	instance, err := controller.instanceService.Register(request.PublicKey)
 	if err != nil {
 		// the reason is only logged, so that no internal details are returned to the client
 		slog.Error("could not register instance", "err", err)

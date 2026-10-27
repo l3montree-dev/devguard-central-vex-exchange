@@ -60,7 +60,7 @@ func serve(e *echo.Echo, request *http.Request) *httptest.ResponseRecorder {
 }
 
 func registrationBody(publicKey string) string {
-	return `{"publicKey":"` + publicKey + `","fingerprint":"` + utils.FingerprintOfPublicKey(publicKey) + `"}`
+	return `{"publicKey":"` + publicKey + `"}`
 }
 
 // replaceBody swaps the body after signing, like an attacker modifying the request in transit.
@@ -148,6 +148,20 @@ func TestSecurity_RegistrationAuthMiddleware_RejectsInvalidRequests(t *testing.T
 		request := newRequest(registrationBody("not a key"))
 		testutils.SignRequest(t, privateKey, publicKey, request)
 		assert.Equal(t, http.StatusBadRequest, serve(e, request).Code)
+	})
+
+	t.Run("missing fingerprint header", func(t *testing.T) {
+		request := newRequest(registrationBody(publicKey))
+		testutils.SignRequest(t, privateKey, publicKey, request)
+		request.Header.Del("X-Fingerprint")
+		assert.Equal(t, http.StatusUnauthorized, serve(e, request).Code)
+	})
+
+	t.Run("fingerprint does not match the public key", func(t *testing.T) {
+		request := newRequest(registrationBody(publicKey))
+		testutils.SignRequest(t, privateKey, publicKey, request)
+		request.Header.Set("X-Fingerprint", utils.FingerprintOfPublicKey(otherPublicKey))
+		assert.Equal(t, http.StatusUnauthorized, serve(e, request).Code)
 	})
 }
 

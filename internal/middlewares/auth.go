@@ -85,6 +85,16 @@ func RegistrationAuthMiddleware() echo.MiddlewareFunc {
 				return echo.NewHTTPError(http.StatusBadRequest, "invalid public key").WithInternal(err)
 			}
 
+			// the server derives the fingerprint itself, the header only has to match it,
+			// so that the instance sends the same fingerprint with all later requests
+			fingerprint := ctx.Request().Header.Get("X-Fingerprint")
+			if fingerprint == "" {
+				return echo.NewHTTPError(http.StatusUnauthorized, "missing X-Fingerprint header")
+			}
+			if fingerprint != utils.FingerprintOfPublicKey(request.PublicKey) {
+				return echo.NewHTTPError(http.StatusUnauthorized, "fingerprint does not match the public key")
+			}
+
 			if err := verifyRequest(publicKey, ctx.Request()); err != nil {
 				return echo.NewHTTPError(http.StatusUnauthorized, "invalid signature").WithInternal(err)
 			}

@@ -78,18 +78,14 @@ type VEXRule struct {
 	UpdatedAt time.Time
 }
 
+// the CVE scope is not part of the hashes: it is derived from the normalized CEL expression,
+// so the expression alone identifies the condition of a rule
 func (vexRule *VEXRule) CalculateHash() uuid.UUID {
-	if vexRule.CVEScope == nil {
-		return utils.HashToUUID(fmt.Sprintf("%d/%s", vexRule.InstanceID, vexRule.CELExpression))
-	}
-	return utils.HashToUUID(fmt.Sprintf("%d/%s/%s", vexRule.InstanceID, vexRule.CELExpression, *vexRule.CVEScope))
+	return utils.HashToUUID(fmt.Sprintf("%d/%s", vexRule.InstanceID, vexRule.CELExpression))
 }
 
 func (vexRule *VEXRule) GenerateSignature() string {
-	if vexRule.CVEScope == nil {
-		return utils.HashToUUID(fmt.Sprintf("%s", vexRule.CELExpression)).String()
-	}
-	return utils.HashToUUID(fmt.Sprintf("%s/%s", vexRule.CELExpression, *vexRule.CVEScope)).String()
+	return utils.HashToUUID(vexRule.CELExpression).String()
 }
 
 func (vexRule *VEXRule) BeforeCreate(tx *gorm.DB) error {
@@ -114,10 +110,7 @@ type Recommendation struct {
 }
 
 func (recommendation *Recommendation) CalculateHash() uuid.UUID {
-	if recommendation.CVEScope == nil {
-		return utils.HashToUUID(fmt.Sprintf("%s", recommendation.CELExpression))
-	}
-	return utils.HashToUUID(fmt.Sprintf("%s/%s", recommendation.CELExpression, *recommendation.CVEScope))
+	return utils.HashToUUID(recommendation.CELExpression)
 }
 
 func (recommendation *Recommendation) BeforeCreate(tx *gorm.DB) error {
