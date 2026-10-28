@@ -37,6 +37,7 @@ type recommendationDTO struct {
 	CVEScope                *string                            `json:"cveScope"`
 	CELExpression           string                             `json:"celExpression"`
 	ConfidenceScore         float64                            `json:"confidenceScore"`
+	Title                   string                             `json:"title"`
 	Justification           string                             `json:"justification"`
 	EventType               models.VulnEventType               `json:"eventType"`
 	MechanicalJustification models.MechanicalJustificationType `json:"mechanicalJustification"`
@@ -55,6 +56,7 @@ func (controller *RecommendationController) GetAll(ctx echo.Context) error {
 			CVEScope:                recommendation.CVEScope,
 			CELExpression:           recommendation.CELExpression,
 			EventType:               recommendation.EventType,
+			Title:                   recommendation.Title,
 			Justification:           recommendation.Justification,
 			MechanicalJustification: recommendation.MechanicalJustification,
 			ConfidenceScore:         recommendation.ConfidenceScore,

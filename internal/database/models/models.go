@@ -71,6 +71,7 @@ type VEXRule struct {
 	CVEScope      *string `gorm:"type:text"`
 	CELExpression string  `gorm:"type:text;not null"`
 
+	Title                   string                      `gorm:"type:text"`
 	Justification           string                      `gorm:"type:text"`
 	MechanicalJustification MechanicalJustificationType `json:"mechanicalJustification" gorm:"type:text;"`
 	EventType               VulnEventType               `json:"eventType" gorm:"type:text;not null;"`
@@ -100,6 +101,7 @@ type Recommendation struct {
 	CVEScope      *string `gorm:"type:text"`
 	CELExpression string  `gorm:"type:text;not null"`
 
+	Title                   string                      `gorm:"type:text"`
 	Justification           string                      `gorm:"type:text"`
 	MechanicalJustification MechanicalJustificationType `json:"mechanicalJustification" gorm:"type:text;"`
 	EventType               VulnEventType               `json:"eventType" gorm:"type:text;not null;"`

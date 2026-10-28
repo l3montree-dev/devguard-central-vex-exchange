@@ -134,18 +134,22 @@ func vote(vexRuleGroup []models.VEXRule, eligibleInstances map[uint]models.Insta
 	}
 
 	var loserInstanceIDs []uint
+	var winningVote models.VEXRule
 	for _, vexRule := range votes {
 		if vexRule.EventType != winner {
 			loserInstanceIDs = append(loserInstanceIDs, vexRule.InstanceID)
+		} else if winningVote.EventType == "" {
+			winningVote = vexRule
 		}
 	}
 
 	return models.Recommendation{
-		CVEScope:                votes[0].CVEScope,
-		CELExpression:           votes[0].CELExpression,
+		CVEScope:                winningVote.CVEScope,
+		CELExpression:           winningVote.CELExpression,
 		EventType:               winner,
-		Justification:           votes[0].Justification,
-		MechanicalJustification: votes[0].MechanicalJustification,
+		Title:                   winningVote.Title,
+		Justification:           winningVote.Justification,
+		MechanicalJustification: winningVote.MechanicalJustification,
 		ConfidenceScore:         calculateConfidenceScore(winnerWeight, winnerShare),
 	}, loserInstanceIDs, true
 }

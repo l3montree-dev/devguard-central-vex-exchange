@@ -36,6 +36,7 @@ func NewVEXRuleController(vexRuleService *VEXRuleService) *VEXRuleController {
 type vexRuleDTO struct {
 	CVEScope                *string                            `json:"cveScope"`
 	CELExpression           string                             `json:"celExpression"`
+	Title                   string                             `json:"title"`
 	Justification           string                             `json:"justification"`
 	EventType               models.VulnEventType               `json:"eventType"`
 	MechanicalJustification models.MechanicalJustificationType `json:"mechanicalJustification"`
@@ -59,6 +60,7 @@ func (controller *VEXRuleController) Submit(ctx echo.Context) error {
 			CVEScope:                rule.CVEScope,
 			CELExpression:           rule.CELExpression,
 			EventType:               rule.EventType,
+			Title:                   rule.Title,
 			Justification:           rule.Justification,
 			MechanicalJustification: rule.MechanicalJustification,
 		})

@@ -158,6 +158,28 @@ func TestUpdateRecommendations_UniformVote(t *testing.T) {
 	assert.Equal(t, testAssessmentPrimary, recommendations[0].EventType)
 }
 
+func TestUpdateRecommendations_TakesTitleFromWinningVote(t *testing.T) {
+	service, db := setupRecommendationService(t)
+	expression := testExpression("CVE-2025-0001")
+
+	// the losing vote is created first, so it would be the first vote of the group
+	loser := createInstance(t, db, "loser", 0.8, oldInstance())
+	require.NoError(t, db.Create(&models.VEXRule{InstanceID: loser.ID, CELExpression: expression, EventType: testAssessmentSecondary, Title: "loser title", Justification: "loser justification"}).Error)
+	for i := range 4 {
+		winner := createInstance(t, db, fmt.Sprintf("winner-%d", i), 0.8, oldInstance())
+		require.NoError(t, db.Create(&models.VEXRule{InstanceID: winner.ID, CELExpression: expression, EventType: testAssessmentPrimary, Title: "winner title", Justification: "winner justification", MechanicalJustification: models.VulnerableCodeNotPresent}).Error)
+	}
+
+	require.NoError(t, service.UpdateRecommendations())
+
+	recommendations := getRecommendations(t, db)
+	require.Len(t, recommendations, 1)
+	assert.Equal(t, testAssessmentPrimary, recommendations[0].EventType)
+	assert.Equal(t, "winner title", recommendations[0].Title)
+	assert.Equal(t, "winner justification", recommendations[0].Justification)
+	assert.Equal(t, models.VulnerableCodeNotPresent, recommendations[0].MechanicalJustification)
+}
+
 func TestUpdateRecommendations_HigherTrustscoreWins(t *testing.T) {
 	service, db := setupRecommendationService(t)
 
