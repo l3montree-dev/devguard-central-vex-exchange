@@ -19,7 +19,10 @@ import "time"
 // MaxPostgresParams is the maximum number of bind parameters Postgres' extended protocol allows per statement.
 
 // instances
-const InitialTrustScore = 0.01
+const (
+	InitialTrustScore          = 0.01
+	ApprovedVotingWeightFactor = 100
+)
 
 // VEX rules
 const DominanceThreshold = 0.8
@@ -30,7 +33,7 @@ const (
 	MinimumInstanceAge                      = 30 * 24 * time.Hour
 	MinimumShareDifferenceForRecommendation = 0.1 // 10 %
 	BaseConfidenceScore                     = 0.01
-	ConfidenceScorePerTrustUnit             = 0.01 // confidence of 1 is reached at a supporting weight of 99
+	ConfidenceScorePerTrustUnit             = 0.1 // 10 %
 	TrustScoreDecreasePerLostVoting         = 0.01
 	RecommendationDaemonInterval            = 24 * time.Hour
 )

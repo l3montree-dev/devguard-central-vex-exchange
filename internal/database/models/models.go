@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/constants"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/utils"
 	"gorm.io/gorm"
 )
@@ -58,6 +59,9 @@ type Instance struct {
 }
 
 func (instance Instance) VotingWeight() float64 {
+	if instance.Status == InstanceStatusApproved {
+		return instance.TrustScore * instance.DynamicTrustScore * constants.ApprovedVotingWeightFactor
+	}
 	return instance.TrustScore * instance.DynamicTrustScore
 }
 
