@@ -18,8 +18,8 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/middlewares"
+	"github.com/l3montree-dev/devguard/dtos"
 	"github.com/labstack/echo/v4"
 )
 
@@ -33,45 +33,21 @@ func NewVEXRuleController(vexRuleService *VEXRuleService) *VEXRuleController {
 	}
 }
 
-type vexRuleDTO struct {
-	CVEScope                *string                            `json:"cveScope"`
-	CELExpression           string                             `json:"celExpression"`
-	Title                   string                             `json:"title"`
-	Justification           string                             `json:"justification"`
-	EventType               models.VulnEventType               `json:"eventType"`
-	MechanicalJustification models.MechanicalJustificationType `json:"mechanicalJustification"`
-}
-
-type submitRequest struct {
-	Rules []vexRuleDTO `json:"rules"`
-}
-
 func (controller *VEXRuleController) Submit(ctx echo.Context) error {
 	instance := middlewares.GetInstance(ctx)
 
-	var request submitRequest
+	// the request format is shared with DevGuard
+	var request dtos.VEXExchangeSubmitRequest
 	if err := ctx.Bind(&request); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body").WithInternal(err)
 	}
 
-	vexRules := make([]models.VEXRule, 0, len(request.Rules))
-	for _, rule := range request.Rules {
-		vexRules = append(vexRules, models.VEXRule{
-			CVEScope:                rule.CVEScope,
-			CELExpression:           rule.CELExpression,
-			EventType:               rule.EventType,
-			Title:                   rule.Title,
-			Justification:           rule.Justification,
-			MechanicalJustification: rule.MechanicalJustification,
-		})
-	}
-
-	accepted, err := controller.vexRuleService.HandleAndReplace(instance.ID, vexRules)
+	accepted, err := controller.vexRuleService.HandleAndReplace(instance.ID, request.Rules)
 	if err != nil {
 		slog.Error("could not store submitted vex rules", "fingerprint", instance.Fingerprint, "err", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
 
-	slog.Info("stored submitted vex rules", "fingerprint", instance.Fingerprint, "submitted", len(vexRules), "accepted", len(accepted))
+	slog.Info("stored submitted vex rules", "fingerprint", instance.Fingerprint, "submitted", len(request.Rules), "accepted", len(accepted))
 	return ctx.NoContent(http.StatusNoContent)
 }

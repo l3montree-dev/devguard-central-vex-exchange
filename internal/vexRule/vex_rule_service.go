@@ -15,12 +15,11 @@
 package vexRule
 
 import (
-	"log/slog"
-	"slices"
-
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/constants"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/repositories"
+	"github.com/l3montree-dev/devguard/dtos"
+	"github.com/l3montree-dev/devguard/vexexchange"
 )
 
 type VEXRuleService struct {
@@ -33,97 +32,24 @@ func NewVEXRuleService(vexRuleRepository *repositories.VEXRuleRepository) *VEXRu
 	}
 }
 
-func (service *VEXRuleService) HandleAndReplace(instanceID uint, vexRules []models.VEXRule) ([]models.VEXRule, error) {
-	vexRules = filterAllowedAssessments(vexRules)
+func (service *VEXRuleService) HandleAndReplace(instanceID uint, rules []dtos.VEXExchangeRuleDTO) ([]models.VEXRule, error) {
+	consistent := vexexchange.ConsistentRules(rules, constants.DominanceThreshold)
 
-	for i := range vexRules {
-		normalized, err := normalizeCELExpression(vexRules[i].CELExpression)
-		if err != nil {
-			return nil, err
-		}
-		vexRules[i].InstanceID = instanceID
-		vexRules[i].CELExpression = normalized
+	vexRules := make([]models.VEXRule, 0, len(consistent))
+	for _, rule := range consistent {
+		vexRules = append(vexRules, models.VEXRule{
+			InstanceID:              instanceID,
+			CVEScope:                rule.CVEScope,
+			CELExpression:           rule.CELExpression,
+			Title:                   rule.Title,
+			Justification:           rule.Justification,
+			EventType:               models.VulnEventType(rule.EventType),
+			MechanicalJustification: models.MechanicalJustificationType(rule.MechanicalJustification),
+		})
 	}
 
-	vexRules, err := consistencyCheckVEXRules(vexRules)
-	if err != nil {
+	if err := service.vexRuleRepository.ReplaceForInstance(nil, instanceID, vexRules); err != nil {
 		return nil, err
 	}
-
-	err = service.vexRuleRepository.ReplaceForInstance(nil, instanceID, vexRules)
-	if err != nil {
-		return nil, err
-	}
-
 	return vexRules, nil
-}
-
-// allowedMechanicalJustifications are the justifications a false positive may have,
-// the same as in DevGuard.
-var allowedMechanicalJustifications = []models.MechanicalJustificationType{
-	models.ComponentNotPresent,
-	models.VulnerableCodeNotPresent,
-	models.VulnerableCodeNotInExecutePath,
-	models.VulnerableCodeCannotBeControlledByAdversary,
-	models.InlineMitigationsAlreadyExist,
-}
-
-func isAllowedAssessment(vexRule models.VEXRule) bool {
-	switch vexRule.EventType {
-	case models.EventTypeAccepted:
-		return true
-	case models.EventTypeFalsePositive:
-		return slices.Contains(allowedMechanicalJustifications, vexRule.MechanicalJustification)
-	default:
-		return false
-	}
-}
-
-func filterAllowedAssessments(vexRules []models.VEXRule) []models.VEXRule {
-	allowed := make([]models.VEXRule, 0, len(vexRules))
-	for _, vexRule := range vexRules {
-		if isAllowedAssessment(vexRule) {
-			allowed = append(allowed, vexRule)
-		}
-	}
-	if dropped := len(vexRules) - len(allowed); dropped > 0 {
-		slog.Warn("dropped vex rules with an assessment that is not allowed", "dropped", dropped)
-	}
-	return allowed
-}
-
-func consistencyCheckVEXRules(vexRules []models.VEXRule) ([]models.VEXRule, error) {
-	groups := make(map[string][]models.VEXRule)
-
-	var signatures []string
-	for _, vexRule := range vexRules {
-		signature := vexRule.GenerateSignature()
-		if _, exists := groups[signature]; !exists {
-			signatures = append(signatures, signature)
-		}
-		groups[signature] = append(groups[signature], vexRule)
-	}
-
-	consistent := make([]models.VEXRule, 0, len(signatures))
-	for _, signature := range signatures {
-		if dominant, ok := dominantRule(groups[signature]); ok {
-			consistent = append(consistent, dominant)
-		}
-	}
-	return consistent, nil
-}
-
-func dominantRule(group []models.VEXRule) (models.VEXRule, bool) {
-	rulesPerAssessment := make(map[models.VulnEventType]int)
-	for _, vexRule := range group {
-		rulesPerAssessment[vexRule.EventType]++
-	}
-
-	for _, vexRule := range group {
-		share := float64(rulesPerAssessment[vexRule.EventType]) / float64(len(group))
-		if share >= constants.DominanceThreshold {
-			return vexRule, true
-		}
-	}
-	return models.VEXRule{}, false
 }
