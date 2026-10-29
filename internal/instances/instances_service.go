@@ -1,6 +1,7 @@
 package instances
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/constants"
@@ -35,22 +36,43 @@ func NewInstanceService(instanceRepository *repositories.InstanceRepository) *In
 	}
 }
 
-func (service *InstanceService) Register(publicKey string) (models.Instance, error) {
+func (service *InstanceService) Register(publicKey string) (instance models.Instance, created bool, err error) {
 	if err := utils.ValidatePublicKey(publicKey); err != nil {
-		return models.Instance{}, fmt.Errorf("invalid public key: %w", err)
+		return models.Instance{}, false, fmt.Errorf("invalid public key: %w", err)
+	}
+	fingerprint := utils.FingerprintOfPublicKey(publicKey)
+
+	existing, err := service.registeredInstance(fingerprint)
+	if err != nil {
+		return models.Instance{}, false, err
+	}
+	if existing != nil {
+		return *existing, false, nil
 	}
 
-	instance := models.Instance{
-		Fingerprint: utils.FingerprintOfPublicKey(publicKey),
+	instance = models.Instance{
+		Fingerprint: fingerprint,
 		PublicKey:   publicKey,
 		TrustScore:  constants.InitialTrustScore,
 	}
-
-	// an already registered fingerprint fails because of the unique index
 	if err := service.instanceRepository.Save(nil, &instance); err != nil {
-		return models.Instance{}, fmt.Errorf("could not register instance: %w", err)
+		return models.Instance{}, false, fmt.Errorf("could not register instance: %w", err)
 	}
-	return instance, nil
+	return instance, true, nil
+}
+
+func (service *InstanceService) registeredInstance(fingerprint string) (*models.Instance, error) {
+	instance, err := service.instanceRepository.GetByFingerprint(nil, fingerprint)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("could not look up instance: %w", err)
+	}
+	if instance.Status == models.InstanceStatusBlocked {
+		return nil, fmt.Errorf("instance is blocked")
+	}
+	return &instance, nil
 }
 
 func (service *InstanceService) RecalculateDynamicTrustScores(tx *gorm.DB, lostVotingsPerInstance map[uint]int) error {

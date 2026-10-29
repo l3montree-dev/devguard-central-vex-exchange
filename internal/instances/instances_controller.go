@@ -15,6 +15,8 @@
 package instances
 
 import (
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 
@@ -43,13 +45,19 @@ func (controller *InstanceController) Register(ctx echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body").WithInternal(err)
 	}
 
-	instance, err := controller.instanceService.Register(request.PublicKey)
+	instance, created, err := controller.instanceService.Register(request.PublicKey)
+	if errors.Is(err, fmt.Errorf("instance is blocked")) {
+		return echo.NewHTTPError(http.StatusForbidden, "instance is blocked")
+	}
 	if err != nil {
 		// the reason is only logged, so that no internal details are returned to the client
 		slog.Error("could not register instance", "err", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
 
+	if !created {
+		return ctx.NoContent(http.StatusOK)
+	}
 	slog.Info("registered new instance", "fingerprint", instance.Fingerprint)
 	return ctx.NoContent(http.StatusCreated)
 }

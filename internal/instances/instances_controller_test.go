@@ -103,17 +103,16 @@ func TestRegister_DifferentKeysCreateDifferentInstances(t *testing.T) {
 	assert.Equal(t, int64(3), countInstances(t, db))
 }
 
-func TestSecurity_Register_RejectsAlreadyRegisteredKey(t *testing.T) {
+func TestSecurity_Register_IsIdempotentForTheSameKey(t *testing.T) {
 	e, db := setupRegisterEndpoint(t)
 	privateKey, publicKey := testutils.GenerateKey(t)
 	fingerprint := utils.FingerprintOfPublicKey(publicKey)
 	body := registerBody(publicKey)
 	require.Equal(t, http.StatusCreated, postSignedRegister(t, e, privateKey, publicKey, body).Code)
 
-	t.Run("second registration is rejected", func(t *testing.T) {
+	t.Run("second registration succeeds without creating another instance", func(t *testing.T) {
 		response := postSignedRegister(t, e, privateKey, publicKey, body)
-		assert.Equal(t, http.StatusInternalServerError, response.Code)
-		assert.NotContains(t, response.Body.String(), "duplicate key", "database errors must not be returned to the client")
+		assert.Equal(t, http.StatusOK, response.Code)
 		assert.Equal(t, int64(1), countInstances(t, db))
 	})
 
@@ -121,7 +120,7 @@ func TestSecurity_Register_RejectsAlreadyRegisteredKey(t *testing.T) {
 		require.NoError(t, db.Model(&models.Instance{}).Where("fingerprint = ?", fingerprint).Update("status", models.InstanceStatusBlocked).Error)
 
 		response := postSignedRegister(t, e, privateKey, publicKey, body)
-		assert.Equal(t, http.StatusInternalServerError, response.Code)
+		assert.Equal(t, http.StatusForbidden, response.Code)
 
 		var instance models.Instance
 		require.NoError(t, db.Where("fingerprint = ?", fingerprint).First(&instance).Error)
