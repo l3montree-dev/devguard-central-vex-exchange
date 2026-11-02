@@ -55,7 +55,7 @@ func (service *RecommendationService) UpdateRecommendations() error {
 
 		eligibleInstances := filterEligibleInstances(instances, time.Now())
 
-		// group VEX rules by CVE scope and normalized CEL expression
+		// group VEX rules by normalized CEL expression
 		vexRuleGroups := make(map[string][]models.VEXRule)
 		for _, vexRule := range vexRules {
 			vexRuleGroups[vexRule.VexRuleSignature] = append(vexRuleGroups[vexRule.VexRuleSignature], vexRule)

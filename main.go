@@ -7,7 +7,6 @@ import (
 	"os"
 
 	"github.com/joho/godotenv"
-	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/constants"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/daemons"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/repositories"
@@ -75,7 +74,7 @@ func main() {
 	recommendationController := recommendations.NewRecommendationController(recommendationRepository)
 
 	// the voting runs independently of the submissions, once per interval
-	go daemons.RunRecommendationDaemon(recommendationService, constants.RecommendationDaemonInterval)
+	go daemons.RunRecommendationDaemon(recommendationService, vexRuleService)
 
 	e := echo.New()
 	e.HideBanner = true

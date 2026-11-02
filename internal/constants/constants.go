@@ -36,4 +36,5 @@ const (
 	ConfidenceScorePerTrustUnit             = 0.1 // 10 %
 	TrustScoreDecreasePerLostVoting         = 0.01
 	RecommendationDaemonInterval            = 24 * time.Hour
+	VEXRuleExpirationDuration               = 3 * 24 * time.Hour
 )

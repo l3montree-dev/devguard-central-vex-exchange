@@ -15,6 +15,8 @@
 package vexRule
 
 import (
+	"time"
+
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/constants"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/repositories"
@@ -52,4 +54,9 @@ func (service *VEXRuleService) HandleAndReplace(instanceID uint, rules []dtos.VE
 		return nil, err
 	}
 	return vexRules, nil
+}
+
+func (service *VEXRuleService) DeleteExpired(expirationDuration time.Duration) error {
+	cutoffTime := time.Now().Add(-expirationDuration)
+	return service.vexRuleRepository.DeleteOlderThan(nil, cutoffTime)
 }

@@ -18,14 +18,20 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/constants"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/recommendations"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/vexRule"
 )
 
-func RunRecommendationDaemon(recommendationService *recommendations.RecommendationService, interval time.Duration) {
-	ticker := time.NewTicker(interval)
+func RunRecommendationDaemon(recommendationService *recommendations.RecommendationService, vexRuleService *vexRule.VEXRuleService) {
+	ticker := time.NewTicker(constants.RecommendationDaemonInterval)
 	defer ticker.Stop()
 
 	for {
+		if err := vexRuleService.DeleteExpired(constants.VEXRuleExpirationDuration); err != nil {
+			slog.Error("could not delete expired vex rules", "err", err)
+		}
+
 		start := time.Now()
 		if err := recommendationService.UpdateRecommendations(); err != nil {
 			// the daemon keeps running and tries again in the next interval

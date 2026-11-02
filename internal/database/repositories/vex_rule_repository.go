@@ -15,6 +15,8 @@
 package repositories
 
 import (
+	"time"
+
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
 	"gorm.io/gorm"
@@ -70,4 +72,8 @@ func (repository *VEXRuleRepository) GetAll(tx *gorm.DB) ([]models.VEXRule, erro
 	var vexRules []models.VEXRule
 	err := repository.GetDB(tx).Find(&vexRules).Error
 	return vexRules, err
+}
+
+func (repository *VEXRuleRepository) DeleteOlderThan(tx *gorm.DB, cutoffTime time.Time) error {
+	return repository.GetDB(tx).Where("updated_at < ?", cutoffTime).Delete(&models.VEXRule{}).Error
 }
