@@ -17,6 +17,7 @@ package recommendations
 import (
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/constants"
 
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
@@ -63,7 +64,7 @@ func (service *RecommendationService) UpdateRecommendations() error {
 
 		var recommendations []models.Recommendation
 		// number of lost votings per instance ID
-		lostVotingsPerInstance := make(map[uint]int)
+		lostVotingsPerInstance := make(map[uuid.UUID]int)
 		for _, vexRuleGroup := range vexRuleGroups {
 			recommendation, groupLoserIDs, ok := vote(vexRuleGroup, eligibleInstances)
 			if !ok {
@@ -84,8 +85,8 @@ func (service *RecommendationService) UpdateRecommendations() error {
 	})
 }
 
-func filterEligibleInstances(instances []models.Instance, now time.Time) map[uint]models.Instance {
-	eligible := make(map[uint]models.Instance)
+func filterEligibleInstances(instances []models.Instance, now time.Time) map[uuid.UUID]models.Instance {
+	eligible := make(map[uuid.UUID]models.Instance)
 	for _, instance := range instances {
 		if instance.Status == models.InstanceStatusBlocked || instance.VotingWeight() <= 0 || now.Sub(instance.CreatedAt) < constants.MinimumInstanceAge {
 			continue
@@ -95,7 +96,7 @@ func filterEligibleInstances(instances []models.Instance, now time.Time) map[uin
 	return eligible
 }
 
-func vote(vexRuleGroup []models.VEXRule, eligibleInstances map[uint]models.Instance) (models.Recommendation, []uint, bool) {
+func vote(vexRuleGroup []models.VEXRule, eligibleInstances map[uuid.UUID]models.Instance) (models.Recommendation, []uuid.UUID, bool) {
 	// sum up the voting weights per assessment, counting only eligible instances
 	weightPerAssessment := make(map[models.VulnEventType]float64)
 	var votes []models.VEXRule
@@ -111,7 +112,7 @@ func vote(vexRuleGroup []models.VEXRule, eligibleInstances map[uint]models.Insta
 	}
 
 	if len(votes) < constants.MinimumVotersForRecommendation || totalWeight == 0 {
-		return models.Recommendation{}, []uint{}, false
+		return models.Recommendation{}, []uuid.UUID{}, false
 	}
 
 	// determine the strongest and the second strongest assessment
@@ -130,10 +131,10 @@ func vote(vexRuleGroup []models.VEXRule, eligibleInstances map[uint]models.Insta
 	runnerUpShare := runnerUpWeight / totalWeight
 	if winnerShare-runnerUpShare < constants.MinimumShareDifferenceForRecommendation {
 		// tie: no recommendation and no trust score changes
-		return models.Recommendation{}, []uint{}, false
+		return models.Recommendation{}, []uuid.UUID{}, false
 	}
 
-	var loserInstanceIDs []uint
+	var loserInstanceIDs []uuid.UUID
 	var winningVote models.VEXRule
 	for _, vexRule := range votes {
 		if vexRule.EventType != winner {

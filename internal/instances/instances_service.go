@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/google/uuid"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/constants"
 
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
@@ -75,8 +76,8 @@ func (service *InstanceService) registeredInstance(fingerprint string) (*models.
 	return &instance, nil
 }
 
-func (service *InstanceService) RecalculateDynamicTrustScores(tx *gorm.DB, lostVotingsPerInstance map[uint]int) error {
-	dynamicTrustScores := make(map[uint]float64, len(lostVotingsPerInstance))
+func (service *InstanceService) RecalculateDynamicTrustScores(tx *gorm.DB, lostVotingsPerInstance map[uuid.UUID]int) error {
+	dynamicTrustScores := make(map[uuid.UUID]float64, len(lostVotingsPerInstance))
 	for instanceID, lostVotings := range lostVotingsPerInstance {
 		dynamicTrustScores[instanceID] = max(1-constants.TrustScoreDecreasePerLostVoting*float64(lostVotings), 0)
 	}

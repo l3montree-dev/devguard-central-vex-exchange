@@ -17,6 +17,7 @@ package repositories
 import (
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
 	"gorm.io/gorm"
@@ -44,7 +45,7 @@ func (repository *VEXRuleRepository) GetDB(tx *gorm.DB) *gorm.DB {
 	return repository.db
 }
 
-func (repository *VEXRuleRepository) ReplaceForInstance(tx *gorm.DB, instanceID uint, vexRules []models.VEXRule) error {
+func (repository *VEXRuleRepository) ReplaceForInstance(tx *gorm.DB, instanceID uuid.UUID, vexRules []models.VEXRule) error {
 	return repository.GetDB(tx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("instance_id = ?", instanceID).Delete(&models.VEXRule{}).Error; err != nil {
 			return err
@@ -62,7 +63,7 @@ func (repository *VEXRuleRepository) ReplaceForInstance(tx *gorm.DB, instanceID 
 	})
 }
 
-func (repository *VEXRuleRepository) GetByInstanceID(tx *gorm.DB, instanceID uint) ([]models.VEXRule, error) {
+func (repository *VEXRuleRepository) GetByInstanceID(tx *gorm.DB, instanceID uuid.UUID) ([]models.VEXRule, error) {
 	var vexRules []models.VEXRule
 	err := repository.GetDB(tx).Where("instance_id = ?", instanceID).Find(&vexRules).Error
 	return vexRules, err

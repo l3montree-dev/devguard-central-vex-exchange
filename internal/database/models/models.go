@@ -50,7 +50,9 @@ const (
 )
 
 type Instance struct {
-	gorm.Model
+	ID                uuid.UUID `gorm:"primarykey;type:uuid;default:gen_random_uuid()"`
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 	Fingerprint       string         `gorm:"uniqueIndex;not null"`
 	PublicKey         string         `gorm:"not null"`
 	Status            InstanceStatus `gorm:"type:text;not null;default:'pending'"`
@@ -67,7 +69,7 @@ func (instance Instance) VotingWeight() float64 {
 
 type VEXRule struct {
 	ID         uuid.UUID `gorm:"type:uuid;primaryKey"`
-	InstanceID uint      `gorm:"not null;index"`
+	InstanceID uuid.UUID `gorm:"not null;index"`
 	Instance   Instance  `gorm:"foreignKey:InstanceID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE"`
 
 	VexRuleSignature string `gorm:"type:text;not null"`
@@ -86,7 +88,7 @@ type VEXRule struct {
 // the CVE scope is not part of the hashes: it is derived from the normalized CEL expression,
 // so the expression alone identifies the condition of a rule
 func (vexRule *VEXRule) CalculateHash() uuid.UUID {
-	return utils.HashToUUID(fmt.Sprintf("%d/%s", vexRule.InstanceID, vexRule.CELExpression))
+	return utils.HashToUUID(fmt.Sprintf("%s/%s", vexRule.InstanceID, vexRule.CELExpression))
 }
 
 func (vexRule *VEXRule) GenerateSignature() string {

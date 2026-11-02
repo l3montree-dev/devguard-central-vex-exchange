@@ -17,6 +17,7 @@ package vexRule
 import (
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/constants"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/repositories"
@@ -34,7 +35,7 @@ func NewVEXRuleService(vexRuleRepository *repositories.VEXRuleRepository) *VEXRu
 	}
 }
 
-func (service *VEXRuleService) HandleAndReplace(instanceID uint, rules []dtos.VEXExchangeRuleDTO) ([]models.VEXRule, error) {
+func (service *VEXRuleService) HandleAndReplace(instanceID uuid.UUID, rules []dtos.VEXExchangeRuleDTO) ([]models.VEXRule, error) {
 	consistent := vexexchange.ConsistentRules(rules, constants.DominanceThreshold)
 
 	vexRules := make([]models.VEXRule, 0, len(consistent))

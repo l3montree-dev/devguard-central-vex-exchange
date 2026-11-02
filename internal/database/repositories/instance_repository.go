@@ -1,6 +1,7 @@
 package repositories
 
 import (
+	"github.com/google/uuid"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
 	"gorm.io/gorm"
@@ -60,7 +61,7 @@ func (repository *InstanceRepository) Save(tx *gorm.DB, instance *models.Instanc
 	return repository.GetDB(tx).Save(instance).Error
 }
 
-func (repository *InstanceRepository) ReplaceDynamicTrustScores(tx *gorm.DB, dynamicTrustScores map[uint]float64) error {
+func (repository *InstanceRepository) ReplaceDynamicTrustScores(tx *gorm.DB, dynamicTrustScores map[uuid.UUID]float64) error {
 	return repository.GetDB(tx).Transaction(func(tx *gorm.DB) error {
 		err := tx.Model(&models.Instance{}).Where("dynamic_trust_score <> ?", 1).Update("dynamic_trust_score", 1).Error
 		if err != nil {

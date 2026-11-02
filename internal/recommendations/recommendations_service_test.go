@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/repositories"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/instances"
@@ -89,7 +90,7 @@ func createInstance(t *testing.T, db *gorm.DB, name string, trustScore float64, 
 	return instance
 }
 
-func createVexRule(t *testing.T, db *gorm.DB, instanceID uint, cveScope *string, expression string, assessment models.VulnEventType) models.VEXRule {
+func createVexRule(t *testing.T, db *gorm.DB, instanceID uuid.UUID, cveScope *string, expression string, assessment models.VulnEventType) models.VEXRule {
 	t.Helper()
 	rule := models.VEXRule{
 		InstanceID:    instanceID,
@@ -130,14 +131,14 @@ func findRecommendation(recommendations []models.Recommendation, expression stri
 	return models.Recommendation{}, false
 }
 
-func getInstance(t *testing.T, db *gorm.DB, instanceID uint) models.Instance {
+func getInstance(t *testing.T, db *gorm.DB, instanceID uuid.UUID) models.Instance {
 	t.Helper()
 	var instance models.Instance
-	require.NoError(t, db.First(&instance, instanceID).Error)
+	require.NoError(t, db.First(&instance, "id = ?", instanceID).Error)
 	return instance
 }
 
-func setDynamicTrustScore(t *testing.T, db *gorm.DB, instanceID uint, dynamicTrustScore float64) {
+func setDynamicTrustScore(t *testing.T, db *gorm.DB, instanceID uuid.UUID, dynamicTrustScore float64) {
 	t.Helper()
 	require.NoError(t, db.Model(&models.Instance{}).Where("id = ?", instanceID).Update("dynamic_trust_score", dynamicTrustScore).Error)
 }
@@ -316,7 +317,7 @@ func TestUpdateRecommendations_RecalculatesDynamicTrustScore(t *testing.T) {
 		instance := createInstance(t, db, "zero-loser", 0.5, oldInstance())
 
 		// more lost votings than needed to reach 0
-		require.NoError(t, service.instanceService.RecalculateDynamicTrustScores(nil, map[uint]int{instance.ID: 150}))
+		require.NoError(t, service.instanceService.RecalculateDynamicTrustScores(nil, map[uuid.UUID]int{instance.ID: 150}))
 
 		assert.InDelta(t, 0.0, getInstance(t, db, instance.ID).DynamicTrustScore, 1e-9)
 	})
