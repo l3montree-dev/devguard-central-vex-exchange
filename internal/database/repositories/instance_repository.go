@@ -5,6 +5,7 @@ import (
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Copyright 2026 refaeishikho
@@ -57,8 +58,10 @@ func (repository *InstanceRepository) GetByFingerprint(tx *gorm.DB, fingerprint 
 	return instance, err
 }
 
-func (repository *InstanceRepository) Save(tx *gorm.DB, instance *models.Instance) error {
-	return repository.GetDB(tx).Save(instance).Error
+func (repository *InstanceRepository) CreateIfNotExists(tx *gorm.DB, instance *models.Instance) error {
+	return repository.GetDB(tx).
+		Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "fingerprint"}}, DoNothing: true}).
+		Create(instance).Error
 }
 
 func (repository *InstanceRepository) ReplaceDynamicTrustScores(tx *gorm.DB, dynamicTrustScores map[uuid.UUID]float64) error {

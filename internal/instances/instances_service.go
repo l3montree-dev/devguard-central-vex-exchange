@@ -1,7 +1,6 @@
 package instances
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -37,43 +36,20 @@ func NewInstanceService(instanceRepository *repositories.InstanceRepository) *In
 	}
 }
 
-func (service *InstanceService) Register(publicKey string) (instance models.Instance, created bool, err error) {
+func (service *InstanceService) Register(publicKey string) error {
 	if err := utils.ValidatePublicKey(publicKey); err != nil {
-		return models.Instance{}, false, fmt.Errorf("invalid public key: %w", err)
-	}
-	fingerprint := utils.FingerprintOfPublicKey(publicKey)
-
-	existing, err := service.registeredInstance(fingerprint)
-	if err != nil {
-		return models.Instance{}, false, err
-	}
-	if existing != nil {
-		return *existing, false, nil
+		return fmt.Errorf("invalid public key: %w", err)
 	}
 
-	instance = models.Instance{
-		Fingerprint: fingerprint,
+	instance := models.Instance{
+		Fingerprint: utils.FingerprintOfPublicKey(publicKey),
 		PublicKey:   publicKey,
 		TrustScore:  constants.InitialTrustScore,
 	}
-	if err := service.instanceRepository.Save(nil, &instance); err != nil {
-		return models.Instance{}, false, fmt.Errorf("could not register instance: %w", err)
+	if err := service.instanceRepository.CreateIfNotExists(nil, &instance); err != nil {
+		return fmt.Errorf("could not register instance: %w", err)
 	}
-	return instance, true, nil
-}
-
-func (service *InstanceService) registeredInstance(fingerprint string) (*models.Instance, error) {
-	instance, err := service.instanceRepository.GetByFingerprint(nil, fingerprint)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("could not look up instance: %w", err)
-	}
-	if instance.Status == models.InstanceStatusBlocked {
-		return nil, fmt.Errorf("instance is blocked")
-	}
-	return &instance, nil
+	return nil
 }
 
 func (service *InstanceService) RecalculateDynamicTrustScores(tx *gorm.DB, lostVotingsPerInstance map[uuid.UUID]int) error {

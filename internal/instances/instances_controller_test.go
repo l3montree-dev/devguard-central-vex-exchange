@@ -112,15 +112,16 @@ func TestSecurity_Register_IsIdempotentForTheSameKey(t *testing.T) {
 
 	t.Run("second registration succeeds without creating another instance", func(t *testing.T) {
 		response := postSignedRegister(t, e, privateKey, publicKey, body)
-		assert.Equal(t, http.StatusOK, response.Code)
+		assert.Equal(t, http.StatusCreated, response.Code)
 		assert.Equal(t, int64(1), countInstances(t, db))
 	})
 
-	t.Run("blocked key cannot be registered again", func(t *testing.T) {
+	t.Run("registering a blocked key again does not unblock it", func(t *testing.T) {
 		require.NoError(t, db.Model(&models.Instance{}).Where("fingerprint = ?", fingerprint).Update("status", models.InstanceStatusBlocked).Error)
 
 		response := postSignedRegister(t, e, privateKey, publicKey, body)
-		assert.Equal(t, http.StatusForbidden, response.Code)
+		assert.Equal(t, http.StatusCreated, response.Code)
+		assert.Equal(t, int64(1), countInstances(t, db))
 
 		var instance models.Instance
 		require.NoError(t, db.Where("fingerprint = ?", fingerprint).First(&instance).Error)

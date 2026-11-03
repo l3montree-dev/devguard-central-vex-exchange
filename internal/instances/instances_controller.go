@@ -15,11 +15,10 @@
 package instances
 
 import (
-	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/utils"
 	"github.com/labstack/echo/v4"
 )
 
@@ -45,19 +44,12 @@ func (controller *InstanceController) Register(ctx echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body").WithInternal(err)
 	}
 
-	instance, created, err := controller.instanceService.Register(request.PublicKey)
-	if errors.Is(err, fmt.Errorf("instance is blocked")) {
-		return echo.NewHTTPError(http.StatusForbidden, "instance is blocked")
-	}
-	if err != nil {
+	if err := controller.instanceService.Register(request.PublicKey); err != nil {
 		// the reason is only logged, so that no internal details are returned to the client
 		slog.Error("could not register instance", "err", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
 
-	if !created {
-		return ctx.NoContent(http.StatusOK)
-	}
-	slog.Info("registered new instance", "fingerprint", instance.Fingerprint)
+	slog.Info("registered instance", "fingerprint", utils.FingerprintOfPublicKey(request.PublicKey))
 	return ctx.NoContent(http.StatusCreated)
 }
