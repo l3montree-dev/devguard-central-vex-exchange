@@ -575,3 +575,24 @@ func TestSecurity_InstancesWithoutDynamicTrustAreIgnored(t *testing.T) {
 	_, ok := findRecommendation(getRecommendations(t, db), expression)
 	assert.False(t, ok, "instances with a dynamic trust score of 0 must not count towards the voter threshold")
 }
+
+func TestSecurity_DynamicTrustScoreStaysAtZeroWhileTheInstanceKeepsLosing(t *testing.T) {
+	service, db := setupRecommendationService(t)
+	majority := createVoters(t, db, 3, "majority", testExpression("CVE-setup"), testAssessmentPrimary, 0.8, oldInstance())
+	loser := createInstance(t, db, "loser", 0.8, oldInstance())
+
+	// the loser loses enough votings to drop its dynamic trust score to 0
+	votings := int(1/constants.TrustScoreDecreasePerLostVoting) + 1
+	for i := range votings {
+		expression := testExpression(fmt.Sprintf("CVE-loss-%d", i))
+		for _, instance := range majority {
+			createVexRule(t, db, instance.ID, nil, expression, testAssessmentPrimary)
+		}
+		createVexRule(t, db, loser.ID, nil, expression, testAssessmentSecondary)
+	}
+
+	for run := range 2 {
+		require.NoError(t, service.UpdateRecommendations())
+		assert.Equal(t, 0.0, getInstance(t, db, loser.ID).DynamicTrustScore, "run %d: the score must not be reset while the instance keeps losing", run)
+	}
+}

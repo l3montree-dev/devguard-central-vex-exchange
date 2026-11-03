@@ -88,7 +88,7 @@ func (service *RecommendationService) UpdateRecommendations() error {
 func filterEligibleInstances(instances []models.Instance, now time.Time) map[uuid.UUID]models.Instance {
 	eligible := make(map[uuid.UUID]models.Instance)
 	for _, instance := range instances {
-		if instance.Status == models.InstanceStatusBlocked || instance.VotingWeight() <= 0 || now.Sub(instance.CreatedAt) < constants.MinimumInstanceAge {
+		if instance.Status == models.InstanceStatusBlocked || now.Sub(instance.CreatedAt) < constants.MinimumInstanceAge {
 			continue
 		}
 		eligible[instance.ID] = instance
@@ -101,6 +101,8 @@ func vote(vexRuleGroup []models.VEXRule, eligibleInstances map[uuid.UUID]models.
 	weightPerAssessment := make(map[models.VulnEventType]float64)
 	var votes []models.VEXRule
 	var totalWeight float64
+	// instances without voting weight vote, but do not count towards the minimum number of voters
+	weightedVoters := 0
 	for _, vexRule := range vexRuleGroup {
 		instance, ok := eligibleInstances[vexRule.InstanceID]
 		if !ok {
@@ -109,9 +111,12 @@ func vote(vexRuleGroup []models.VEXRule, eligibleInstances map[uuid.UUID]models.
 		votes = append(votes, vexRule)
 		weightPerAssessment[vexRule.EventType] += instance.VotingWeight()
 		totalWeight += instance.VotingWeight()
+		if instance.VotingWeight() > 0 {
+			weightedVoters++
+		}
 	}
 
-	if len(votes) < constants.MinimumVotersForRecommendation || totalWeight == 0 {
+	if weightedVoters < constants.MinimumVotersForRecommendation || totalWeight == 0 {
 		return models.Recommendation{}, []uuid.UUID{}, false
 	}
 
