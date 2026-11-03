@@ -380,7 +380,7 @@ func TestUpdateRecommendations_StoresConfidenceScore(t *testing.T) {
 
 		recommendation, ok := findRecommendation(getRecommendations(t, db), expression)
 		require.True(t, ok)
-		assert.InDelta(t, 0.05, recommendation.ConfidenceScore, 1e-9)
+		assert.InDelta(t, 0.4, recommendation.ConfidenceScore, 1e-9)
 	})
 
 	t.Run("contested vote", func(t *testing.T) {
@@ -393,7 +393,7 @@ func TestUpdateRecommendations_StoresConfidenceScore(t *testing.T) {
 
 		recommendation, ok := findRecommendation(getRecommendations(t, db), expression)
 		require.True(t, ok)
-		assert.InDelta(t, 0.02125, recommendation.ConfidenceScore, 1e-9)
+		assert.InDelta(t, 0.1125, recommendation.ConfidenceScore, 1e-9)
 	})
 
 	t.Run("only eligible instances count towards the supporting weight", func(t *testing.T) {
@@ -406,7 +406,7 @@ func TestUpdateRecommendations_StoresConfidenceScore(t *testing.T) {
 
 		recommendation, ok := findRecommendation(getRecommendations(t, db), expression)
 		require.True(t, ok)
-		assert.InDelta(t, 0.034, recommendation.ConfidenceScore, 1e-9)
+		assert.InDelta(t, 0.24, recommendation.ConfidenceScore, 1e-9)
 	})
 }
 
@@ -419,13 +419,13 @@ func TestCalculateConfidenceScore(t *testing.T) {
 		winnerShare      float64
 		expected         float64
 	}{
-		{"weight 3, unanimous", 3, 1.0, 0.04},
-		{"weight 5, unanimous", 5, 1.0, 0.06},
-		{"weight 3, share 0.75", 3, 0.75, 0.0325},
-		{"no supporting weight", 0, 1.0, 0.01},
-		{"weight 99 reaches the upper limit", 99, 1.0, 1.0},
-		{"weight above 99 is limited to 1", 150, 1.0, 1.0},
-		{"99 low-trust voters stay far below the limit", 99 * 0.05, 1.0, 0.0595},
+		{"weight 3, unanimous", 3, 1.0, 0.3},
+		{"weight 5, unanimous", 5, 1.0, 0.5},
+		{"weight 3, share 0.75", 3, 0.75, 0.225},
+		{"no supporting weight", 0, 1.0, 0},
+		{"weight 10 reaches the upper limit", 10, 1.0, 1.0},
+		{"weight above 10 is limited to 1", 15, 1.0, 1.0},
+		{"99 low-trust voters stay below the limit", 99 * 0.05, 1.0, 0.495},
 	}
 
 	for _, tc := range cases {
@@ -437,8 +437,8 @@ func TestCalculateConfidenceScore(t *testing.T) {
 
 func TestCalculateConfidenceScore_GrowsWithSupportingWeight(t *testing.T) {
 	previous := calculateConfidenceScore(1, 1.0)
-	// below the upper limit of 1, which is reached at a supporting weight of 99
-	for weight := 2; weight < 99; weight++ {
+	// below the upper limit of 1, which is reached at a supporting weight of 10
+	for weight := 2; weight < 10; weight++ {
 		current := calculateConfidenceScore(float64(weight), 1.0)
 		assert.Greater(t, current, previous, "more supporting trust should increase the confidence (weight: %d)", weight)
 		previous = current

@@ -156,5 +156,5 @@ func vote(vexRuleGroup []models.VEXRule, eligibleInstances map[uuid.UUID]models.
 }
 
 func calculateConfidenceScore(supportingWeight float64, winnerShare float64) float64 {
-	return min(constants.BaseConfidenceScore+(supportingWeight*winnerShare*constants.ConfidenceScorePerTrustUnit), 1)
+	return min(supportingWeight*winnerShare*constants.ConfidenceScorePerTrustUnit, 1)
 }

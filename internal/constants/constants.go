@@ -32,7 +32,6 @@ const (
 	MinimumVotersForRecommendation          = 3
 	MinimumInstanceAge                      = 30 * 24 * time.Hour
 	MinimumShareDifferenceForRecommendation = 0.1 // 10 %
-	BaseConfidenceScore                     = 0.01
 	ConfidenceScorePerTrustUnit             = 0.1 // 10 %
 	TrustScoreDecreasePerLostVoting         = 0.01
 	RecommendationDaemonInterval            = 24 * time.Hour
