@@ -89,8 +89,8 @@ func main() {
 	instanceRoutes.POST("/vex-rules", vexRuleController.Submit)
 	instanceRoutes.GET("/recommendations", recommendationController.GetAll)
 
-	slog.Info("starting server on :8082")
-	if err := e.Start(":8082"); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	slog.Info("starting server on :8080")
+	if err := e.Start(":8080"); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		slog.Error("server failed", "err", err)
 	}
 }
