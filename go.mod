@@ -5,7 +5,9 @@ go 1.27.1
 require (
 	github.com/google/uuid v1.6.0
 	github.com/joho/godotenv v1.5.1
-	github.com/l3montree-dev/devguard v0.0.0
+	// TODO: pseudo-version from branch add-vex-server-intefgration 
+	// Replace with a released tag once the branch is merged
+	github.com/l3montree-dev/devguard v1.17.3-0.20261103154003-68b58b8a7ba2
 	github.com/labstack/echo/v4 v4.16.2
 	github.com/lmittmann/tint v1.2.1
 	github.com/stretchr/testify v1.12.1
@@ -110,5 +112,3 @@ require (
 	gorm.io/datatypes v1.2.7 // indirect
 	gorm.io/driver/mysql v1.6.0 // indirect
 )
-
-replace github.com/l3montree-dev/devguard => ../devguard/devguard

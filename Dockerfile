@@ -15,4 +15,6 @@ WORKDIR /
 
 COPY --chown=53111:53111 --from=golang-builder /go/bin/app /
 
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/app", "healthcheck"]
+
 CMD ["/app"]

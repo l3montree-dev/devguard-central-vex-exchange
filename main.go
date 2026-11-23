@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/joho/godotenv"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/daemons"
@@ -47,7 +48,24 @@ func initLogger() {
 	slog.SetDefault(logger)
 }
 
+func runHealthcheck() {
+	client := http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get("http://localhost:8080/health")
+	if err != nil {
+		os.Exit(1)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		runHealthcheck()
+	}
+
 	initLogger()
 
 	err := godotenv.Load()
