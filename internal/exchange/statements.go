@@ -1,52 +1,53 @@
-package statements
+package exchange
 
 import (
 	"log/slog"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/constants"
-	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
-	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/repositories"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/normalize"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/schemas"
+	"github.com/labstack/echo/v4"
 )
 
-type VEXStatementService struct {
-	vexStatementRepository *repositories.VEXStatementRepository
-}
+const (
+	// DominanceThreshold is the share one status needs among the contradicting statements of one instance
+	DominanceThreshold             = 0.8
+	VEXStatementExpirationDuration = 3 * 24 * time.Hour
+)
 
-func NewVEXStatementService(vexStatementRepository *repositories.VEXStatementRepository) *VEXStatementService {
-	return &VEXStatementService{
-		vexStatementRepository: vexStatementRepository,
+// SubmitStatements replaces the statements of the instance with the submitted ones.
+func (server *Server) SubmitStatements(ctx echo.Context) error {
+	instance := GetInstance(ctx)
+
+	var submission schemas.VEXSubmission
+	if err := ctx.Bind(&submission); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body").WithInternal(err)
 	}
-}
 
-// HandleAndReplace returns the number of accepted statements.
-func (service *VEXStatementService) HandleAndReplace(instanceID uuid.UUID, submission schemas.VEXSubmission) (int, error) {
-	pathPatternStatements, celStatements := validStatements(instanceID, submission, time.Now())
-	pathPatternStatements = consistentStatements(pathPatternStatements, constants.DominanceThreshold)
-	celStatements = consistentStatements(celStatements, constants.DominanceThreshold)
+	pathPatternStatements, celStatements := validStatements(instance.ID, submission, time.Now())
+	pathPatternStatements = consistentStatements(pathPatternStatements, DominanceThreshold)
+	celStatements = consistentStatements(celStatements, DominanceThreshold)
 
-	if err := service.vexStatementRepository.ReplaceForInstance(nil, instanceID, pathPatternStatements, celStatements); err != nil {
-		return 0, err
+	if err := database.ReplaceStatementsForInstance(server.db, instance.ID, pathPatternStatements, celStatements); err != nil {
+		slog.Error("could not store submitted vex statements", "fingerprint", instance.Fingerprint, "err", err)
+		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
-	return len(pathPatternStatements) + len(celStatements), nil
-}
 
-func (service *VEXStatementService) DeleteExpired(expirationDuration time.Duration) error {
-	cutoffTime := time.Now().Add(-expirationDuration)
-	return service.vexStatementRepository.DeleteOlderThan(nil, cutoffTime)
+	slog.Info("stored submitted vex statements", "fingerprint", instance.Fingerprint, "submitted", len(submission.PathPatternStatements)+len(submission.CELStatements), "accepted", len(pathPatternStatements)+len(celStatements))
+	return ctx.NoContent(http.StatusNoContent)
 }
 
 // validStatements normalizes the submitted statements and sets their import time. CEL statements that only
 // check one vulnerability and a path pattern become path pattern statements. Every statement that does not
 // match its schema afterwards is dropped.
-func validStatements(instanceID uuid.UUID, submission schemas.VEXSubmission, importTime time.Time) ([]models.PathPatternStatement, []models.CELStatement) {
-	pathPatternStatements := make([]models.PathPatternStatement, 0, len(submission.PathPatternStatements))
-	celStatements := make([]models.CELStatement, 0, len(submission.CELStatements))
+func validStatements(instanceID uuid.UUID, submission schemas.VEXSubmission, importTime time.Time) ([]database.PathPatternStatement, []database.CELStatement) {
+	pathPatternStatements := make([]database.PathPatternStatement, 0, len(submission.PathPatternStatements))
+	celStatements := make([]database.CELStatement, 0, len(submission.CELStatements))
 	dropped := 0
 
 	acceptPathPatternStatement := func(statement schemas.PathPatternVEXStatement) {
@@ -58,7 +59,7 @@ func validStatements(instanceID uuid.UUID, submission schemas.VEXSubmission, imp
 			dropped++
 			return
 		}
-		pathPatternStatements = append(pathPatternStatements, models.NewPathPatternStatement(instanceID, statement))
+		pathPatternStatements = append(pathPatternStatements, database.NewPathPatternStatement(instanceID, statement))
 	}
 
 	for _, statement := range submission.PathPatternStatements {
@@ -81,7 +82,7 @@ func validStatements(instanceID uuid.UUID, submission schemas.VEXSubmission, imp
 			dropped++
 			continue
 		}
-		celStatements = append(celStatements, models.NewCELStatement(instanceID, statement))
+		celStatements = append(celStatements, database.NewCELStatement(instanceID, statement))
 	}
 
 	if dropped > 0 {
@@ -92,7 +93,7 @@ func validStatements(instanceID uuid.UUID, submission schemas.VEXSubmission, imp
 
 // consistentStatements reduces the statements of one instance to one statement per candidate. Contradicting
 // statements on a candidate are dropped, unless one status reaches the dominance threshold.
-func consistentStatements[Statement models.Voter](statements []Statement, dominanceThreshold float64) []Statement {
+func consistentStatements[Statement database.Voter](statements []Statement, dominanceThreshold float64) []Statement {
 	groups := make(map[uuid.UUID][]Statement)
 	for _, statement := range statements {
 		signature := statement.Vote().Signature
@@ -123,7 +124,7 @@ func consistentStatements[Statement models.Voter](statements []Statement, domina
 	return consistent
 }
 
-func dominantStatement[Statement models.Voter](group []Statement, dominanceThreshold float64) (Statement, bool) {
+func dominantStatement[Statement database.Voter](group []Statement, dominanceThreshold float64) (Statement, bool) {
 	statementsPerStatus := make(map[schemas.Status]int)
 	for _, statement := range group {
 		statementsPerStatus[statement.Vote().Status]++

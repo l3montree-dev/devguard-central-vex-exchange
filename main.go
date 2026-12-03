@@ -8,20 +8,12 @@ import (
 	"time"
 
 	"github.com/joho/godotenv"
-	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/daemons"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database"
-	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/repositories"
-	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/instances"
-	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/middlewares"
-	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/recommendations"
-	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/statements"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/exchange"
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
 	"github.com/lmittmann/tint"
-	"gorm.io/gorm"
 )
-
-type DB = *gorm.DB
 
 func getLogLevel() slog.Level {
 	switch os.Getenv("LOG_LEVEL") {
@@ -79,20 +71,8 @@ func main() {
 		return
 	}
 
-	instanceRepository := repositories.NewInstanceRepository(db)
-	vexStatementRepository := repositories.NewVEXStatementRepository(db)
-	recommendationRepository := repositories.NewRecommendationRepository(db)
-
-	instanceService := instances.NewInstanceService(instanceRepository)
-	vexStatementService := statements.NewVEXStatementService(vexStatementRepository)
-	recommendationService := recommendations.NewRecommendationService(recommendationRepository, vexStatementRepository, instanceRepository, instanceService)
-
-	instanceController := instances.NewInstanceController(instanceService)
-	vexStatementController := statements.NewVEXStatementController(vexStatementService)
-	recommendationController := recommendations.NewRecommendationController(recommendationRepository)
-
-	// the voting runs independently of the submissions, once per interval
-	go daemons.RunRecommendationDaemon(recommendationService, vexStatementService)
+	server := exchange.NewServer(db)
+	go server.RunRecommendationDaemon()
 
 	e := echo.New()
 	e.HideBanner = true
@@ -101,11 +81,7 @@ func main() {
 	e.GET("/health", func(ctx echo.Context) error {
 		return ctx.JSON(http.StatusOK, map[string]string{"status": "ok"})
 	})
-	e.POST("/instances/register", instanceController.Register, middlewares.RegistrationAuthMiddleware())
-
-	instanceRoutes := e.Group("", middlewares.InstanceAuthMiddleware(instanceRepository))
-	instanceRoutes.POST("/vex-statements", vexStatementController.Submit)
-	instanceRoutes.GET("/recommendations", recommendationController.GetAll)
+	server.RegisterRoutes(e)
 
 	slog.Info("starting server on :8080")
 	if err := e.Start(":8080"); err != nil && !errors.Is(err, http.ErrServerClosed) {

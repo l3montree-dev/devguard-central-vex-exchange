@@ -1,12 +1,11 @@
-package models
+package database
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/constants"
-	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/utils"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/schemas"
 )
 
@@ -27,13 +26,6 @@ type Instance struct {
 	Status            InstanceStatus `gorm:"type:text;not null;default:'pending'"`
 	TrustScore        float64        `gorm:"not null;default:0.01"`
 	DynamicTrustScore float64        `gorm:"not null;default:1"`
-}
-
-func (instance Instance) VotingWeight() float64 {
-	if instance.Status == InstanceStatusApproved {
-		return instance.TrustScore * instance.DynamicTrustScore * constants.ApprovedVotingWeightFactor
-	}
-	return instance.TrustScore * instance.DynamicTrustScore
 }
 
 // Vote is what the voting needs of a statement, independent of its kind.
@@ -65,7 +57,7 @@ type PathPatternStatement struct {
 func NewPathPatternStatement(instanceID uuid.UUID, statement schemas.PathPatternVEXStatement) PathPatternStatement {
 	signature := PathPatternSignature(statement)
 	return PathPatternStatement{
-		ID:                      utils.HashToUUID(fmt.Sprintf("%s/%s", instanceID, signature)),
+		ID:                      hashToUUID(fmt.Sprintf("%s/%s", instanceID, signature)),
 		InstanceID:              instanceID,
 		Signature:               signature,
 		PathPatternVEXStatement: statement,
@@ -74,7 +66,7 @@ func NewPathPatternStatement(instanceID uuid.UUID, statement schemas.PathPattern
 
 func PathPatternSignature(statement schemas.PathPatternVEXStatement) uuid.UUID {
 	pathPattern, _ := statement.PathPattern.Value()
-	return utils.HashToUUID(fmt.Sprintf("path_pattern/%s/%s", statement.Vulnerability, pathPattern))
+	return hashToUUID(fmt.Sprintf("path_pattern/%s/%s", statement.Vulnerability, pathPattern))
 }
 
 func (statement PathPatternStatement) Vote() Vote {
@@ -98,7 +90,7 @@ type CELStatement struct {
 func NewCELStatement(instanceID uuid.UUID, statement schemas.CELVEXStatement) CELStatement {
 	signature := CELSignature(statement)
 	return CELStatement{
-		ID:              utils.HashToUUID(fmt.Sprintf("%s/%s", instanceID, signature)),
+		ID:              hashToUUID(fmt.Sprintf("%s/%s", instanceID, signature)),
 		InstanceID:      instanceID,
 		Signature:       signature,
 		CELVEXStatement: statement,
@@ -106,7 +98,7 @@ func NewCELStatement(instanceID uuid.UUID, statement schemas.CELVEXStatement) CE
 }
 
 func CELSignature(statement schemas.CELVEXStatement) uuid.UUID {
-	return utils.HashToUUID("cel/" + statement.CELExpression)
+	return hashToUUID("cel/" + statement.CELExpression)
 }
 
 func (statement CELStatement) Vote() Vote {
@@ -145,4 +137,14 @@ func (recommendation CELRecommendation) ToSchema() schemas.VEXRecommendation {
 		CELStatement:    &recommendation.CELVEXStatement,
 		ConfidenceScore: recommendation.ConfidenceScore,
 	}
+}
+
+// hashToUUID derives a stable ID from the first 16 bytes of the SHA-256 hash.
+func hashToUUID(s string) uuid.UUID {
+	hash := sha256.Sum256([]byte(s))
+	id, err := uuid.FromBytes(hash[:16])
+	if err != nil {
+		panic(fmt.Sprintf("failed to create UUID from hash bytes: %v", err))
+	}
+	return id
 }

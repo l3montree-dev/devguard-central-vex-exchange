@@ -1,23 +1,25 @@
-package middlewares
+package exchange
 
 import (
 	"bytes"
 	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 
-	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
-	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/repositories"
-	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/utils"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database"
 	"github.com/labstack/echo/v4"
 	"github.com/yaronf/httpsign"
 	"gorm.io/gorm"
 )
 
-func InstanceAuthMiddleware(instanceRepository *repositories.InstanceRepository) echo.MiddlewareFunc {
+// InstanceAuthMiddleware lets only requests through that a registered and not blocked instance signed.
+func (server *Server) InstanceAuthMiddleware() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(ctx echo.Context) error {
 			fingerprint := ctx.Request().Header.Get("X-Fingerprint")
@@ -25,18 +27,18 @@ func InstanceAuthMiddleware(instanceRepository *repositories.InstanceRepository)
 				return echo.NewHTTPError(http.StatusUnauthorized, "missing X-Fingerprint header")
 			}
 
-			instance, err := instanceRepository.GetByFingerprint(nil, fingerprint)
+			instance, err := database.GetInstanceByFingerprint(server.db, fingerprint)
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return echo.NewHTTPError(http.StatusUnauthorized, "unknown instance")
 			}
 			if err != nil {
 				return err
 			}
-			if instance.Status == models.InstanceStatusBlocked {
+			if instance.Status == database.InstanceStatusBlocked {
 				return echo.NewHTTPError(http.StatusForbidden, "instance is blocked")
 			}
 
-			publicKey, err := utils.ParsePublicKey(instance.PublicKey)
+			publicKey, err := parsePublicKey(instance.PublicKey)
 			if err != nil {
 				return err
 			}
@@ -50,6 +52,7 @@ func InstanceAuthMiddleware(instanceRepository *repositories.InstanceRepository)
 	}
 }
 
+// RegistrationAuthMiddleware lets only registrations through that are signed with the registered key.
 func RegistrationAuthMiddleware() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(ctx echo.Context) error {
@@ -66,7 +69,7 @@ func RegistrationAuthMiddleware() echo.MiddlewareFunc {
 			if err := json.Unmarshal(body, &request); err != nil {
 				return echo.NewHTTPError(http.StatusBadRequest, "invalid request body").WithInternal(err)
 			}
-			publicKey, err := utils.ParsePublicKey(request.PublicKey)
+			publicKey, err := parsePublicKey(request.PublicKey)
 			if err != nil {
 				return echo.NewHTTPError(http.StatusBadRequest, "invalid public key").WithInternal(err)
 			}
@@ -77,7 +80,7 @@ func RegistrationAuthMiddleware() echo.MiddlewareFunc {
 			if fingerprint == "" {
 				return echo.NewHTTPError(http.StatusUnauthorized, "missing X-Fingerprint header")
 			}
-			if fingerprint != utils.FingerprintOfPublicKey(request.PublicKey) {
+			if fingerprint != fingerprintOfPublicKey(request.PublicKey) {
 				return echo.NewHTTPError(http.StatusUnauthorized, "fingerprint does not match the public key")
 			}
 
@@ -108,6 +111,28 @@ func verifyRequest(publicKey *ecdsa.PublicKey, req *http.Request) error {
 	return nil
 }
 
-func GetInstance(ctx echo.Context) models.Instance {
-	return ctx.Get("instance").(models.Instance)
+func GetInstance(ctx echo.Context) database.Instance {
+	return ctx.Get("instance").(database.Instance)
+}
+
+func parsePublicKey(publicKey string) (*ecdsa.PublicKey, error) {
+	decoded, err := hex.DecodeString(publicKey)
+	if err != nil {
+		return nil, fmt.Errorf("public key must be hex-encoded: %w", err)
+	}
+	if len(decoded) != 64 {
+		return nil, fmt.Errorf("public key must be 64 bytes (got %d)", len(decoded))
+	}
+	// 0x04 marks the uncompressed form; parsing also checks that the point is on the curve
+	uncompressed := append([]byte{0x04}, decoded...)
+	key, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), uncompressed)
+	if err != nil {
+		return nil, fmt.Errorf("public key is not a valid P-256 point: %w", err)
+	}
+	return key, nil
+}
+
+func fingerprintOfPublicKey(publicKey string) string {
+	sum := sha256.Sum256([]byte(publicKey))
+	return hex.EncodeToString(sum[:])
 }
