@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://api.exploitability-exchange.org/schemas/cel-vex-statement.schema.json",
   "title": "CEL VEX statement",
-  "description": "One VEX statement whose condition is a DevGuard CEL expression. It only comes from DevGuard instances. A rule of the form vuln.cveId == \"<id>\" && matchesPattern(vuln, [...]) is a path pattern VEX statement instead. Every other rule ends up here, e.g. rules without a single vulnerability, without matchesPattern, or with further conditions.\n\nThe expression is evaluated against a variable vuln (cveId, vulnerabilityPath, artifactPurls, ...) in the DevGuard VEX CEL environment, which provides matchesPattern(vuln, [...]). CEL VEX statements are not pinned to a dependency tree and can only be recommendations.",
+  "description": "One VEX statement whose condition is a DevGuard CEL expression. It only comes from DevGuard instances. A rule of the form vuln.cveId == \"<id>\" && matchesPattern(vuln, [...]) is a path pattern VEX statement instead, the exchange converts such statements. Every other rule ends up here, e.g. rules without a single vulnerability, without matchesPattern, or with further conditions.\n\nThe expression is evaluated against a variable vuln (cveId, vulnerabilityPath, artifactPurls, ...) in the DevGuard VEX CEL environment, which provides matchesPattern(vuln, [...]). CEL VEX statements are not pinned to a dependency tree and can only be recommendations.",
   "type": "object",
   "required": ["cel_expression", "status", "import_time"],
   "additionalProperties": false,

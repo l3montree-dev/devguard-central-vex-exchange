@@ -41,23 +41,28 @@ func (service *VEXStatementService) DeleteExpired(expirationDuration time.Durati
 	return service.vexStatementRepository.DeleteOlderThan(nil, cutoffTime)
 }
 
-// validStatements normalizes the submitted statements and sets their import time. Every statement that does
-// not match its schema afterwards is dropped.
+// validStatements normalizes the submitted statements and sets their import time. CEL statements that only
+// check one vulnerability and a path pattern become path pattern statements. Every statement that does not
+// match its schema afterwards is dropped.
 func validStatements(instanceID uuid.UUID, submission schemas.VEXSubmission, importTime time.Time) ([]models.PathPatternStatement, []models.CELStatement) {
 	pathPatternStatements := make([]models.PathPatternStatement, 0, len(submission.PathPatternStatements))
 	celStatements := make([]models.CELStatement, 0, len(submission.CELStatements))
 	dropped := 0
 
-	for _, statement := range submission.PathPatternStatements {
+	acceptPathPatternStatement := func(statement schemas.PathPatternVEXStatement) {
 		statement = normalize.PathPatternStatement(statement)
 		// only upstream statements come from a dataset
 		statement.Dataset = nil
 		statement.ImportTime = importTime
 		if err := schemas.ValidatePathPatternVEXStatement(statement); err != nil {
 			dropped++
-			continue
+			return
 		}
 		pathPatternStatements = append(pathPatternStatements, models.NewPathPatternStatement(instanceID, statement))
+	}
+
+	for _, statement := range submission.PathPatternStatements {
+		acceptPathPatternStatement(statement)
 	}
 
 	for _, statement := range submission.CELStatements {
@@ -66,6 +71,11 @@ func validStatements(instanceID uuid.UUID, submission schemas.VEXSubmission, imp
 			dropped++
 			continue
 		}
+		if pathPatternStatement, ok := normalize.PathPatternStatementOfCEL(statement); ok {
+			acceptPathPatternStatement(pathPatternStatement)
+			continue
+		}
+
 		statement.ImportTime = importTime
 		if err := schemas.ValidateCELVEXStatement(statement); err != nil {
 			dropped++

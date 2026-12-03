@@ -6,9 +6,10 @@ import "time"
 
 // One VEX statement whose condition is a DevGuard CEL expression. It only comes
 // from DevGuard instances. A rule of the form vuln.cveId == "<id>" &&
-// matchesPattern(vuln, [...]) is a path pattern VEX statement instead. Every other
-// rule ends up here, e.g. rules without a single vulnerability, without
-// matchesPattern, or with further conditions.
+// matchesPattern(vuln, [...]) is a path pattern VEX statement instead, the
+// exchange converts such statements. Every other rule ends up here, e.g. rules
+// without a single vulnerability, without matchesPattern, or with further
+// conditions.
 //
 // The expression is evaluated against a variable vuln (cveId, vulnerabilityPath,
 // artifactPurls, ...) in the DevGuard VEX CEL environment, which provides

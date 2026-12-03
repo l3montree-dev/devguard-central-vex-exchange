@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/l3montree-dev/devguard-central-vex-exchange/schemas"
-	celnormalize "github.com/l3montree-dev/devguard/normalize"
 )
 
 const pathPatternWildcard schemas.PathElement = "*"
@@ -33,7 +32,7 @@ func PathPattern(pattern schemas.PathPattern) schemas.PathPattern {
 // CELStatement sorts the operands of commutative operators, so expressions only differing in their order
 // are the same.
 func CELStatement(statement schemas.CELVEXStatement) (schemas.CELVEXStatement, error) {
-	normalized, err := celnormalize.NormalizeCELExpression(statement.CELExpression)
+	normalized, err := NormalizeCELExpression(statement.CELExpression)
 	if err != nil {
 		return schemas.CELVEXStatement{}, err
 	}
