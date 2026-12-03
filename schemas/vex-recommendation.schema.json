@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://api.exploitability-exchange.org/schemas/vex-recommendation.schema.json",
+  "title": "VEX recommendation",
+  "description": "The output of the exchange: one statement the instances voted for, together with the confidence in it. It carries either a path pattern VEX statement or a CEL VEX statement.",
+  "type": "object",
+  "required": ["confidence_score"],
+  "additionalProperties": false,
+  "properties": {
+    "path_pattern_statement": {
+      "$ref": "path-pattern-vex-statement.schema.json"
+    },
+    "cel_statement": {
+      "$ref": "cel-vex-statement.schema.json"
+    },
+    "confidence_score": {
+      "description": "How confident the exchange is in the statement, from 0 to 1. It grows with the voting weight supporting the statement and its share of the total weight.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    }
+  },
+  "oneOf": [
+    { "required": ["path_pattern_statement"] },
+    { "required": ["cel_statement"] }
+  ],
+  "examples": [
+    {
+      "path_pattern_statement": {
+        "vulnerability": {
+          "name": "CVE-2026-1001"
+        },
+        "path_pattern": ["*", "pkg:npm/example-lib@>=2.0.0,<2.3.1"],
+        "instance": "6f1c2a8e-3b4d-4e5f-9a0b-1c2d3e4f5a6b",
+        "status": "affected",
+        "action_statement": "Upgrade to 2.3.1 or later.",
+        "import_time": "2026-12-02T13:00:00Z"
+      },
+      "confidence_score": 0.82
+    }
+  ]
+}

@@ -23,8 +23,7 @@
       "format": "uuid"
     },
     "status": {
-      "type": "string",
-      "enum": ["not_affected", "affected", "fixed", "under_investigation"]
+      "$ref": "path-pattern-vex-statement.schema.json#/$defs/status"
     },
     "justification": {
       "$ref": "path-pattern-vex-statement.schema.json#/$defs/justification"
@@ -44,30 +43,24 @@
       "format": "date-time"
     }
   },
-  "allOf": [
-    {
-      "if": {
-        "properties": { "status": { "const": "not_affected" } }
-      },
-      "then": {
-        "anyOf": [
-          { "required": ["justification"] },
-          { "required": ["impact_statement"] }
-        ]
-      },
-      "else": {
-        "not": { "required": ["justification"] }
-      }
+  "if": {
+    "properties": { "status": { "const": "not_affected" } }
+  },
+  "then": {
+    "anyOf": [
+      { "required": ["justification"] },
+      { "required": ["impact_statement"] }
+    ]
+  },
+  "else": {
+    "not": { "required": ["justification"] },
+    "if": {
+      "properties": { "status": { "const": "affected" } }
     },
-    {
-      "if": {
-        "properties": { "status": { "const": "affected" } }
-      },
-      "then": {
-        "required": ["action_statement"]
-      }
+    "then": {
+      "required": ["action_statement"]
     }
-  ],
+  },
   "examples": [
     {
       "cel_expression": "vuln.cveId in [\"CVE-2026-1001\", \"CVE-2026-1002\"] && matchesPattern(vuln, [\"*\", \"pkg:npm/example-lib\"])",

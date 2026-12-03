@@ -32,10 +32,7 @@
       "type": "array",
       "minItems": 1,
       "items": {
-        "anyOf": [
-          { "$ref": "#/$defs/purl" },
-          { "const": "*" }
-        ]
+        "$ref": "#/$defs/path_element"
       },
       "examples": [
         ["pkg:oci/rancher-agent@>=2.9.0,<2.10.0?repository_url=index.docker.io/rancher/rancher-agent", "*", "pkg:golang/golang.org/x/crypto@<0.17.0"],
@@ -55,8 +52,7 @@
       "format": "uuid"
     },
     "status": {
-      "type": "string",
-      "enum": ["not_affected", "affected", "fixed", "under_investigation"]
+      "$ref": "#/$defs/status"
     },
     "justification": {
       "$ref": "#/$defs/justification"
@@ -80,40 +76,39 @@
     { "required": ["dataset"] },
     { "required": ["instance"] }
   ],
-  "allOf": [
-    {
-      "if": {
-        "properties": { "status": { "const": "not_affected" } }
-      },
-      "then": {
-        "anyOf": [
-          { "required": ["justification"] },
-          { "required": ["impact_statement"] }
-        ]
-      },
-      "else": {
-        "not": { "required": ["justification"] }
-      }
+  "if": {
+    "properties": { "status": { "const": "not_affected" } }
+  },
+  "then": {
+    "anyOf": [
+      { "required": ["justification"] },
+      { "required": ["impact_statement"] }
+    ]
+  },
+  "else": {
+    "not": { "required": ["justification"] },
+    "if": {
+      "properties": { "status": { "const": "affected" } }
     },
-    {
-      "if": {
-        "properties": { "status": { "const": "affected" } }
-      },
-      "then": {
-        "required": ["action_statement"]
-      }
+    "then": {
+      "required": ["action_statement"]
     }
-  ],
+  },
   "$defs": {
-    "purl": {
-      "description": "The version is required and is a semver constraint like >=1.0.0,<2.0.0 or an exact version like 1.5.0. Every qualifier of the pattern purl has to be present on the matched purl.",
+    "path_element": {
+      "description": "Either the wildcard \"*\" or a purl. The version of a purl is required and is a semver constraint like >=1.0.0,<2.0.0 or an exact version like 1.5.0. Every qualifier of the pattern purl has to be present on the matched purl.",
       "type": "string",
-      "pattern": "^pkg:[a-z0-9.+-]+/[^@\\s]+@[^\\s?#]+(\\?\\S*)?$",
+      "pattern": "^(\\*|pkg:[a-z0-9.+-]+/[^@\\s]+@[^\\s?#]+(\\?\\S*)?)$",
       "examples": [
+        "*",
         "pkg:npm/lib@1.5.0",
         "pkg:npm/lib@>=1.0.0,<2.0.0",
         "pkg:oci/rancher-agent@>=2.9.0,<2.10.0?repository_url=index.docker.io/rancher/rancher-agent"
       ]
+    },
+    "status": {
+      "type": "string",
+      "enum": ["not_affected", "affected", "fixed", "under_investigation"]
     },
     "justification": {
       "type": "string",
