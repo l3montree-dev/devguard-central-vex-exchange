@@ -202,4 +202,7 @@ func TestPathElement(t *testing.T) {
 	assert.Equal(t, schemas.PathElement("pkg:npm/lib@1.0.0"), pathElement("pkg:npm/lib@1.0.0"))
 	assert.Equal(t, schemas.PathElement("pkg:npm/@scope/lib@*"), pathElement("pkg:npm/@scope/lib"))
 	assert.Equal(t, schemas.PathElement("pkg:golang/lambda-time@*"), pathElement("pkg:golang/lambda-time"))
+	assert.Equal(t, schemas.PathElement("pkg:generic/nodejs/node@v5.1.1"), pathElement("pkg:generic/nodejs/node@v5.1.1"))
+	assert.Equal(t, schemas.PathElement("pkg:generic/nodejs/node@>=10.9.0"), pathElement("pkg:generic/nodejs/node@v>= 10.9.0"))
+	assert.Equal(t, schemas.PathElement("pkg:npm/lib@>=2.0.0,<2.3.1"), pathElement("pkg:npm/lib@>= 2.0.0, < 2.3.1"))
 }

@@ -52,17 +52,34 @@ func Document(document []byte) ([]schemas.PathPatternVEXStatement, error) {
 // a purl without version is a statement about every version
 func pathElement(purl string) schemas.PathElement {
 	parsed, err := packageurl.FromString(purl)
-	if err != nil || parsed.Version != "" {
+	if err != nil {
 		// the exchange drops statements with invalid purls
 		return schemas.PathElement(purl)
 	}
-	parsed.Version = "*"
+	switch version := versionConstraint(parsed.Version); {
+	case version == "":
+		parsed.Version = "*"
+	case version == parsed.Version:
+		return schemas.PathElement(purl)
+	default:
+		parsed.Version = version
+	}
 	// ToString percent-encodes, path elements are compared in their decoded form
 	decoded, err := url.PathUnescape(parsed.ToString())
 	if err != nil {
 		return schemas.PathElement(parsed.ToString())
 	}
 	return schemas.PathElement(decoded)
+}
+
+// sources write constraints like "v>= 10.9.0" (Node.js Security WG). Path elements must not contain whitespace,
+// and semver libraries only accept the v prefix on a version, not on an operator.
+func versionConstraint(version string) string {
+	version = strings.Join(strings.Fields(version), "")
+	if len(version) > 1 && (version[0] == 'v' || version[0] == 'V') && strings.ContainsRune("<>=!~^", rune(version[1])) {
+		return version[1:]
+	}
+	return version
 }
 
 func pathPattern(product string, component string) schemas.PathPattern {
