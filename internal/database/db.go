@@ -30,7 +30,7 @@ func Migrate(db *gorm.DB) error {
 		return err
 	}
 	// the dataset column comes from the embedded schema type, which cannot carry an index tag
-	return db.Exec("CREATE INDEX IF NOT EXISTS idx_dataset_path_pattern_vex_statements_dataset ON dataset_path_pattern_vex_statements (dataset)").Error
+	return db.Exec("CREATE INDEX IF NOT EXISTS idx_dataset_path_pattern_vex_statements_dataset_timestamp ON dataset_path_pattern_vex_statements (dataset, timestamp)").Error
 }
 
 const maxPostgresParams = 65535

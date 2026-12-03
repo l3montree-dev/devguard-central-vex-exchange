@@ -93,6 +93,10 @@ type PathPatternVEXStatement struct {
 	// Status corresponds to the JSON schema field "status".
 	Status Status `json:"status" yaml:"status" mapstructure:"status"`
 
+	// When the source issued or last changed the statement. Collectors only send the
+	// statements of a dataset that are not older than its latest timestamp.
+	Timestamp *time.Time `json:"timestamp,omitempty,omitzero" yaml:"timestamp,omitempty" mapstructure:"timestamp,omitempty"`
+
 	// Vulnerability corresponds to the JSON schema field "vulnerability".
 	Vulnerability string `json:"vulnerability" yaml:"vulnerability" mapstructure:"vulnerability"`
 }

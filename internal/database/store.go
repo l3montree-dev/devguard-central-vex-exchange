@@ -1,6 +1,7 @@
 package database
 
 import (
+	"database/sql"
 	"time"
 
 	"github.com/google/uuid"
@@ -125,4 +126,15 @@ func GetDatasetStatementsByPurls(db *gorm.DB, purlsWithoutVersion []string, data
 	var statements []DatasetPathPatternStatement
 	err := query.Find(&statements).Error
 	return statements, err
+}
+
+func LatestDatasetTimestamp(db *gorm.DB, dataset string) (*time.Time, error) {
+	var latest sql.NullTime
+	if err := db.Model(&DatasetPathPatternStatement{}).Where("dataset = ?", dataset).Select("max(timestamp)").Scan(&latest).Error; err != nil {
+		return nil, err
+	}
+	if !latest.Valid {
+		return nil, nil
+	}
+	return &latest.Time, nil
 }

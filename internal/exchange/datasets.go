@@ -126,6 +126,33 @@ func (server *Server) CreateDatasetStatement(ctx echo.Context) error {
 	return ctx.JSON(http.StatusOK, toDatasetStatement(datasetStatement))
 }
 
+// GetLatestDatasetTimestamp godoc
+//
+//	@ID				getLatestDatasetTimestamp
+//	@Summary		Get the latest timestamp of a dataset
+//	@Description	Returns the latest timestamp of the statements of a dataset. A collector only has to send the statements that are not older.
+//	@Tags			datasets
+//	@Produce		json
+//	@Param			dataset			path		string	true	"dataset"
+//	@Param			X-Collector-ID	header		string	true	"id of the collector"
+//	@Success		200				{object}	schemas.DatasetTimestamp
+//	@Failure		401				{object}	ErrorResponse
+//	@Failure		403				{object}	ErrorResponse
+//	@Security		CollectorSecret
+//	@Router			/datasets/{dataset}/statements/latest-timestamp [get]
+func (server *Server) GetLatestDatasetTimestamp(ctx echo.Context) error {
+	dataset, err := datasetOfCollector(ctx)
+	if err != nil {
+		return err
+	}
+	latest, err := database.LatestDatasetTimestamp(server.db, dataset)
+	if err != nil {
+		slog.Error("could not get the latest dataset timestamp", "dataset", dataset, "err", err)
+		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
+	}
+	return ctx.JSON(http.StatusOK, schemas.DatasetTimestamp{Timestamp: latest})
+}
+
 // DeleteDatasetStatement godoc
 //
 //	@ID	deleteDatasetStatement

@@ -37,6 +37,7 @@ func (server *Server) RegisterRoutes(e *echo.Echo) {
 	collectorRoutes.GET("", server.ListDatasetStatements)
 	collectorRoutes.POST("", server.CreateDatasetStatement)
 	collectorRoutes.DELETE("/:id", server.DeleteDatasetStatement)
+	collectorRoutes.GET("/latest-timestamp", server.GetLatestDatasetTimestamp)
 
 	instanceRoutes := e.Group("", server.InstanceAuthMiddleware())
 	instanceRoutes.POST("/vex-statements", server.SubmitStatements)

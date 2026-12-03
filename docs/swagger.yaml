@@ -67,6 +67,11 @@ components:
           type: array
           uniqueItems: false
       type: object
+    schemas.DatasetTimestamp:
+      properties:
+        timestamp:
+          type: string
+      type: object
     schemas.Justification:
       enum:
       - component_not_present
@@ -343,6 +348,48 @@ paths:
       security:
       - CollectorSecret: []
       summary: Delete a statement of a dataset
+      tags:
+      - datasets
+  /datasets/{dataset}/statements/latest-timestamp:
+    get:
+      description: Returns the latest timestamp of the statements of a dataset. A
+        collector only has to send the statements that are not older.
+      operationId: getLatestDatasetTimestamp
+      parameters:
+      - description: dataset
+        in: path
+        name: dataset
+        required: true
+        schema:
+          type: string
+      - description: id of the collector
+        in: header
+        name: X-Collector-ID
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/schemas.DatasetTimestamp'
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/exchange.ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/exchange.ErrorResponse'
+          description: Forbidden
+      security:
+      - CollectorSecret: []
+      summary: Get the latest timestamp of a dataset
       tags:
       - datasets
   /datasets/statements/query:

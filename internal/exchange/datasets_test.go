@@ -2,11 +2,13 @@ package exchange
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database"
@@ -231,4 +233,26 @@ func TestLoadConfig(t *testing.T) {
 			assert.Error(t, err)
 		})
 	}
+}
+
+func TestGetLatestDatasetTimestamp(t *testing.T) {
+	e, _ := setupDatasetRoutes(t)
+	latest := func() schemas.DatasetTimestamp {
+		response := serve(e, collectorRequest(http.MethodGet, "/datasets/rancher/statements/latest-timestamp", "", "collector", testCollectorSecret))
+		require.Equal(t, http.StatusOK, response.Code)
+		var timestamp schemas.DatasetTimestamp
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &timestamp))
+		return timestamp
+	}
+	assert.Nil(t, latest().Timestamp, "an empty dataset has no timestamp")
+
+	newest := time.Date(2026, 12, 2, 13, 0, 0, 0, time.UTC)
+	for i, timestamp := range []*time.Time{new(newest.Add(-time.Hour)), new(newest), nil} {
+		statement := rancherStatement(fmt.Sprintf("CVE-2026-100%d", i), "pkg:npm/lib@1.0.0")
+		statement.Timestamp = timestamp
+		createDatasetStatement(t, e, "rancher", statement)
+	}
+
+	require.NotNil(t, latest().Timestamp)
+	assert.True(t, newest.Equal(*latest().Timestamp))
 }
