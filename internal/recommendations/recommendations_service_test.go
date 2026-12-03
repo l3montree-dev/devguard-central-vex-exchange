@@ -1,17 +1,3 @@
-// Copyright 2026 refaeishikho
-//
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//     https://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
-
 package recommendations
 
 import (
@@ -39,10 +25,6 @@ const (
 	testAssessmentPrimary   = schemas.StatusNotAffected
 	testAssessmentSecondary = schemas.StatusAffected
 )
-
-func ptr[T any](value T) *T {
-	return &value
-}
 
 func oldInstance() time.Time {
 	return time.Now().Add(-365 * 24 * time.Hour)
@@ -175,10 +157,10 @@ func TestUpdateRecommendations_TakesStatementFromWinningVote(t *testing.T) {
 
 	// the losing vote is created first, so it would be the first vote of the group
 	loser := createInstance(t, db, "loser", 0.8, oldInstance())
-	require.NoError(t, db.Create(&models.VEXStatement{InstanceID: loser.ID, CELStatement: &schemas.CELVEXStatement{CELExpression: expression, Status: testAssessmentSecondary, ActionStatement: ptr("loser action")}}).Error)
+	require.NoError(t, db.Create(&models.VEXStatement{InstanceID: loser.ID, CELStatement: &schemas.CELVEXStatement{CELExpression: expression, Status: testAssessmentSecondary, ActionStatement: new("loser action")}}).Error)
 	for i := range 4 {
 		winner := createInstance(t, db, fmt.Sprintf("winner-%d", i), 0.8, oldInstance())
-		require.NoError(t, db.Create(&models.VEXStatement{InstanceID: winner.ID, CELStatement: &schemas.CELVEXStatement{CELExpression: expression, Status: testAssessmentPrimary, ImpactStatement: ptr("winner impact"), Justification: ptr(schemas.JustificationVulnerableCodeNotPresent)}}).Error)
+		require.NoError(t, db.Create(&models.VEXStatement{InstanceID: winner.ID, CELStatement: &schemas.CELVEXStatement{CELExpression: expression, Status: testAssessmentPrimary, ImpactStatement: new("winner impact"), Justification: new(schemas.JustificationVulnerableCodeNotPresent)}}).Error)
 	}
 
 	require.NoError(t, service.UpdateRecommendations())
@@ -188,8 +170,8 @@ func TestUpdateRecommendations_TakesStatementFromWinningVote(t *testing.T) {
 	statement := recommendations[0].CELStatement
 	require.NotNil(t, statement)
 	assert.Equal(t, testAssessmentPrimary, statement.Status)
-	assert.Equal(t, ptr("winner impact"), statement.ImpactStatement)
-	assert.Equal(t, ptr(schemas.JustificationVulnerableCodeNotPresent), statement.Justification)
+	assert.Equal(t, new("winner impact"), statement.ImpactStatement)
+	assert.Equal(t, new(schemas.JustificationVulnerableCodeNotPresent), statement.Justification)
 	assert.Nil(t, statement.ActionStatement)
 }
 
@@ -254,11 +236,10 @@ func TestUpdateRecommendations_GroupsPathPatternStatementsByVulnerabilityAndPatt
 	service, db := setupRecommendationService(t)
 	pattern := []schemas.PathElement{"*", "pkg:npm/example-lib@>=2.0.0,<2.3.1"}
 
-	// the aliases do not identify the candidate, so the three votes are one candidate
 	for i := range 3 {
 		instance := createInstance(t, db, fmt.Sprintf("voter-%d", i), 0.5, oldInstance())
 		require.NoError(t, db.Create(&models.VEXStatement{InstanceID: instance.ID, PathPatternStatement: &schemas.PathPatternVEXStatement{
-			Vulnerability: schemas.PathPatternVEXStatementVulnerability{Name: "CVE-2025-0002", Aliases: []string{fmt.Sprintf("GHSA-%d", i)}},
+			Vulnerability: schemas.PathPatternVEXStatementVulnerability{Name: "CVE-2025-0002"},
 			PathPattern:   pattern,
 			Status:        testAssessmentPrimary,
 		}}).Error)

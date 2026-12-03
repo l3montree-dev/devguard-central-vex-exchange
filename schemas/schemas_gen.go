@@ -93,9 +93,6 @@ type PathPatternVEXStatement struct {
 }
 
 type PathPatternVEXStatementVulnerability struct {
-	// Aliases corresponds to the JSON schema field "aliases".
-	Aliases []string `json:"aliases,omitempty,omitzero" yaml:"aliases,omitempty" mapstructure:"aliases,omitempty"`
-
 	// Name corresponds to the JSON schema field "name".
 	Name string `json:"name" yaml:"name" mapstructure:"name"`
 }

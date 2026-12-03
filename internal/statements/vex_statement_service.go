@@ -1,17 +1,3 @@
-// Copyright 2026 refaeishikho
-//
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//     https://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
-
 package statements
 
 import (
@@ -23,8 +9,8 @@ import (
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/constants"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/repositories"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/normalize"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/schemas"
-	"github.com/l3montree-dev/devguard/normalize"
 )
 
 type VEXStatementService struct {
@@ -51,14 +37,14 @@ func (service *VEXStatementService) DeleteExpired(expirationDuration time.Durati
 	return service.vexStatementRepository.DeleteOlderThan(nil, cutoffTime)
 }
 
-// validStatements sets the import time of the submitted statements and drops every statement
-// that does not match its schema afterwards. CEL expressions are normalized, so that equivalent expressions
-// vote on the same candidate.
+// validStatements normalizes the submitted statements and sets their import time. Every statement that does
+// not match its schema afterwards is dropped.
 func validStatements(instanceID uuid.UUID, submission schemas.VEXSubmission, importTime time.Time) []models.VEXStatement {
 	statements := make([]models.VEXStatement, 0, len(submission.PathPatternStatements)+len(submission.CELStatements))
 	dropped := 0
 
 	for _, statement := range submission.PathPatternStatements {
+		statement = normalize.PathPatternStatement(statement)
 		// only upstream statements come from a dataset
 		statement.Dataset = nil
 		statement.ImportTime = importTime
@@ -74,12 +60,11 @@ func validStatements(instanceID uuid.UUID, submission schemas.VEXSubmission, imp
 	}
 
 	for _, statement := range submission.CELStatements {
-		normalized, err := normalize.NormalizeCELExpression(statement.CELExpression)
+		statement, err := normalize.CELStatement(statement)
 		if err != nil {
 			dropped++
 			continue
 		}
-		statement.CELExpression = normalized.CELExpression
 		statement.ImportTime = importTime
 		if err := schemas.ValidateCELVEXStatement(statement); err != nil {
 			dropped++

@@ -16,14 +16,6 @@
           "type": "string",
           "minLength": 1,
           "examples": ["CVE-2019-11840", "SUSE-2025-1234", "BDSA-2025-0719"]
-        },
-        "aliases": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": {
-            "type": "string",
-            "minLength": 1
-          }
         }
       }
     },
@@ -115,8 +107,7 @@
   "examples": [
     {
       "vulnerability": {
-        "name": "CVE-2019-11840",
-        "aliases": ["GO-2022-0209", "GHSA-r5c5-pr8j-pfp7"]
+        "name": "CVE-2019-11840"
       },
       "path_pattern": ["pkg:golang/sigs.k8s.io/krew/site/functions@>=0.4.0", "*"],
       "dataset": "rancher",
