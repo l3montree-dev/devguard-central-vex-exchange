@@ -117,7 +117,6 @@ func ListDatasetPathPatternStatements(db *gorm.DB, dataset string, after uuid.UU
 	return statements, err
 }
 
-// matchesPurlsOrEcosystems pages through the rows ordered by the key column
 func matchesPurlsOrEcosystems(db *gorm.DB, purlsWithoutVersion []string, ecosystems []string, key string, after uuid.UUID, limit int) *gorm.DB {
 	// a single array parameter instead of an IN list, postgres allows at most 65535 parameters per statement
 	return db.Where("(purl_without_version = ANY(?) OR ecosystem = ANY(?))", pq.Array(purlsWithoutVersion), pq.Array(ecosystems)).

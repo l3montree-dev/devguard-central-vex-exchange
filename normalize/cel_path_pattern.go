@@ -11,12 +11,12 @@ import (
 const celString = `"(?:[^"\\]|\\.)*"`
 
 var (
-	pathPatternRule  = regexp.MustCompile(`^matchesPattern\(vuln, \[(` + celString + `(?:, ` + celString + `)*)\]\) && vuln\.cveId == (` + celString + `)$`)
+	pathPatternRule  = regexp.MustCompile(`^matchesPattern\(vuln, \[(` + celString + `(?:, ` + celString + `)*)\]\)\s*&&\s*vuln\.cveId == (` + celString + `)$`)
 	celStringLiteral = regexp.MustCompile(celString)
 )
 
 // the statement has to be normalized: the operands are sorted then, so matchesPattern always comes first, and
-// the expression is printed in one format
+// the expression is printed in one format, except that long expressions are wrapped after the &&
 func PathPatternStatementOfCEL(statement schemas.CELVEXStatement) (schemas.PathPatternVEXStatement, bool) {
 	match := pathPatternRule.FindStringSubmatch(statement.CELExpression)
 	if match == nil {

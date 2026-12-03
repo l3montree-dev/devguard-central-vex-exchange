@@ -77,3 +77,15 @@ func TestPathPatternStatementOfCEL_OtherExpressionsStayCEL(t *testing.T) {
 		})
 	}
 }
+
+func TestPathPatternStatementOfCEL_LongExpressionsAreWrapped(t *testing.T) {
+	product := "pkg:oci/mirrored-cloud-provider-vsphere-csi-release-driver@*?repository_url=index.docker.io/rancher/mirrored-cloud-provider-vsphere-csi-release-driver"
+	statement := normalizedCELStatement(t, `vuln.cveId == "CVE-2026-1001" && matchesPattern(vuln, ["`+product+`", "*", "pkg:deb/debian/krb5@1.20"])`)
+	require.Contains(t, statement.CELExpression, "\n", "the normalization wraps the expression")
+
+	converted, ok := PathPatternStatementOfCEL(statement)
+
+	require.True(t, ok)
+	assert.Equal(t, "CVE-2026-1001", converted.Vulnerability)
+	assert.Equal(t, schemas.PathPattern{schemas.PathElement(product), "*", "pkg:deb/debian/krb5@1.20"}, converted.PathPattern)
+}
