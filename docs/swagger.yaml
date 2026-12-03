@@ -39,8 +39,7 @@ components:
     schemas.DatasetQuery:
       properties:
         datasets:
-          description: Datasets limits the query to these datasets, every dataset
-            is queried if it is empty
+          description: every dataset if empty
           items:
             type: string
           type: array
@@ -159,10 +158,18 @@ components:
           uniqueItems: false
       type: object
   securitySchemes:
-    InstanceSignature:
-      description: Shared secret of the collector as "Bearer <secret>".
+    CollectorSecret:
+      description: Shared secret of the collector as "Bearer <secret>", sent together
+        with the X-Collector-ID header.
       in: header
       name: Authorization
+      type: apiKey
+    InstanceSignature:
+      description: HTTP message signature (RFC 9421) over @method and content-digest
+        with the P-256 key of the instance, together with the Signature-Input, Content-Digest
+        and X-Fingerprint headers.
+      in: header
+      name: Signature
       type: apiKey
 externalDocs:
   description: ""
@@ -179,10 +186,17 @@ paths:
     get:
       description: Returns the statements ordered by id, one page at a time. Pass
         the next_cursor of a page as cursor to get the next one.
+      operationId: listDatasetStatements
       parameters:
       - description: dataset
         in: path
         name: dataset
+        required: true
+        schema:
+          type: string
+      - description: id of the collector
+        in: header
+        name: X-Collector-ID
         required: true
         schema:
           type: string
@@ -223,7 +237,6 @@ paths:
                 $ref: '#/components/schemas/exchange.ErrorResponse'
           description: Forbidden
       security:
-      - CollectorID: []
       - CollectorSecret: []
       summary: List the statements of a dataset
       tags:
@@ -231,10 +244,17 @@ paths:
     post:
       description: Normalizes the statement and stores it. A statement with the same
         vulnerability and path pattern is updated instead.
+      operationId: createDatasetStatement
       parameters:
       - description: dataset
         in: path
         name: dataset
+        required: true
+        schema:
+          type: string
+      - description: id of the collector
+        in: header
+        name: X-Collector-ID
         required: true
         schema:
           type: string
@@ -273,17 +293,23 @@ paths:
                 $ref: '#/components/schemas/exchange.ErrorResponse'
           description: Forbidden
       security:
-      - CollectorID: []
       - CollectorSecret: []
       summary: Add a statement to a dataset
       tags:
       - datasets
   /datasets/{dataset}/statements/{id}:
     delete:
+      operationId: deleteDatasetStatement
       parameters:
       - description: dataset
         in: path
         name: dataset
+        required: true
+        schema:
+          type: string
+      - description: id of the collector
+        in: header
+        name: X-Collector-ID
         required: true
         schema:
           type: string
@@ -315,7 +341,6 @@ paths:
                 $ref: '#/components/schemas/exchange.ErrorResponse'
           description: Not Found
       security:
-      - CollectorID: []
       - CollectorSecret: []
       summary: Delete a statement of a dataset
       tags:
@@ -325,6 +350,7 @@ paths:
       description: Returns the dataset statements whose path pattern ends with one
         of the purls, in every version. The instance checks the version constraints
         of the path patterns itself.
+      operationId: queryDatasets
       requestBody:
         content:
           application/json:
@@ -364,6 +390,7 @@ paths:
     post:
       description: Registers the public key of an instance. The request has to be
         signed with that key. Registering a known key again changes nothing.
+      operationId: registerInstance
       requestBody:
         content:
           application/json:
@@ -397,6 +424,7 @@ paths:
     get:
       description: Returns the statements that won the voting of the instances, with
         the confidence in them.
+      operationId: getRecommendations
       responses:
         "200":
           content:
@@ -423,6 +451,7 @@ paths:
         CEL statements that only check one vulnerability and a path pattern are converted
         into path pattern statements, statements that do not match their schema are
         dropped.
+      operationId: submitStatements
       requestBody:
         content:
           application/json:

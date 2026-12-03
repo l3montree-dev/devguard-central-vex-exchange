@@ -1,5 +1,3 @@
-// Package normalize brings statements into a canonical form, so that statements matching the same
-// vulnerabilities vote on the same candidate.
 package normalize
 
 import (
@@ -29,8 +27,6 @@ func PathPattern(pattern schemas.PathPattern) schemas.PathPattern {
 	return normalized
 }
 
-// CELStatement sorts the operands of commutative operators, so expressions only differing in their order
-// are the same.
 func CELStatement(statement schemas.CELVEXStatement) (schemas.CELVEXStatement, error) {
 	normalized, err := NormalizeCELExpression(statement.CELExpression)
 	if err != nil {

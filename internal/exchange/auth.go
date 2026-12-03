@@ -20,7 +20,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// InstanceAuthMiddleware lets only requests through that a registered and not blocked instance signed.
 func (server *Server) InstanceAuthMiddleware() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(ctx echo.Context) error {
@@ -54,7 +53,6 @@ func (server *Server) InstanceAuthMiddleware() echo.MiddlewareFunc {
 	}
 }
 
-// RegistrationAuthMiddleware lets only registrations through that are signed with the registered key.
 func RegistrationAuthMiddleware() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(ctx echo.Context) error {
@@ -94,7 +92,6 @@ func RegistrationAuthMiddleware() echo.MiddlewareFunc {
 	}
 }
 
-// CollectorAuthMiddleware lets only requests through that carry the shared secret of a configured collector.
 func (server *Server) CollectorAuthMiddleware() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(ctx echo.Context) error {

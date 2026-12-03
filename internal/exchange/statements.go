@@ -22,6 +22,7 @@ const (
 
 // SubmitStatements godoc
 //
+//	@ID		submitStatements
 //	@Summary		Submit the statements of an instance
 //	@Description	Replaces the statements of the instance with the submitted ones. CEL statements that only check one vulnerability and a path pattern are converted into path pattern statements, statements that do not match their schema are dropped.
 //	@Tags			statements
@@ -53,9 +54,6 @@ func (server *Server) SubmitStatements(ctx echo.Context) error {
 	return ctx.NoContent(http.StatusNoContent)
 }
 
-// validStatements normalizes the submitted statements and sets their import time. CEL statements that only
-// check one vulnerability and a path pattern become path pattern statements. Every statement that does not
-// match its schema afterwards is dropped.
 func validStatements(instanceID uuid.UUID, submission schemas.VEXSubmission, importTime time.Time) ([]database.CrowdsourcedPathPatternStatement, []database.CrowdsourcedCELStatement) {
 	pathPatternStatements := make([]database.CrowdsourcedPathPatternStatement, 0, len(submission.PathPatternStatements))
 	celStatements := make([]database.CrowdsourcedCELStatement, 0, len(submission.CELStatements))
@@ -102,8 +100,6 @@ func validStatements(instanceID uuid.UUID, submission schemas.VEXSubmission, imp
 	return pathPatternStatements, celStatements
 }
 
-// consistentStatements reduces the statements of one instance to one statement per candidate. Contradicting
-// statements on a candidate are dropped, unless one status reaches the dominance threshold.
 func consistentStatements[Statement database.Voter](statements []Statement, dominanceThreshold float64) []Statement {
 	groups := make(map[uuid.UUID][]Statement)
 	for _, statement := range statements {

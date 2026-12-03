@@ -15,10 +15,8 @@ var (
 	celStringLiteral = regexp.MustCompile(celString)
 )
 
-// PathPatternStatementOfCEL converts a CEL statement of the form vuln.cveId == "<id>" &&
-// matchesPattern(vuln, [...]) into a path pattern statement. It returns false for every other expression,
-// those stay CEL statements. The statement has to be normalized already: the operands are sorted then, so
-// matchesPattern always comes first, and the expression is printed in one format.
+// the statement has to be normalized: the operands are sorted then, so matchesPattern always comes first, and
+// the expression is printed in one format
 func PathPatternStatementOfCEL(statement schemas.CELVEXStatement) (schemas.PathPatternVEXStatement, bool) {
 	match := pathPatternRule.FindStringSubmatch(statement.CELExpression)
 	if match == nil {

@@ -18,8 +18,6 @@ const (
 	ApprovedVotingWeightFactor              = 100
 )
 
-// UpdateRecommendations runs the voting on every candidate and replaces the recommendations and dynamic trust
-// scores with the result.
 func (server *Server) UpdateRecommendations() error {
 	return server.db.Transaction(func(tx *gorm.DB) error {
 		pathPatternStatements, err := database.GetAll[database.CrowdsourcedPathPatternStatement](tx)
@@ -38,7 +36,6 @@ func (server *Server) UpdateRecommendations() error {
 
 		eligibleInstances := filterEligibleInstances(instances, time.Now())
 
-		// number of lost votings per instance ID
 		lostVotingsPerInstance := make(map[uuid.UUID]int)
 		pathPatternRecommendations := voteOnCandidates(pathPatternStatements, eligibleInstances, lostVotingsPerInstance, func(winningVote database.CrowdsourcedPathPatternStatement, confidenceScore float64) database.PathPatternRecommendation {
 			return database.PathPatternRecommendation{
@@ -55,7 +52,6 @@ func (server *Server) UpdateRecommendations() error {
 			}
 		})
 
-		// Replace all recommendations in the database with the newly calculated ones
 		if err := database.ReplaceRecommendations(tx, pathPatternRecommendations, celRecommendations); err != nil {
 			return err
 		}
@@ -64,8 +60,6 @@ func (server *Server) UpdateRecommendations() error {
 	})
 }
 
-// voteOnCandidates groups the statements by the candidate they vote on and turns the winning vote of every
-// candidate into a recommendation. The lost votings are added to lostVotingsPerInstance.
 func voteOnCandidates[Statement database.Voter, Recommendation any](statements []Statement, eligibleInstances map[uuid.UUID]database.Instance, lostVotingsPerInstance map[uuid.UUID]int, recommend func(winningVote Statement, confidenceScore float64) Recommendation) []Recommendation {
 	statementGroups := make(map[uuid.UUID][]Statement)
 	for _, statement := range statements {
@@ -99,7 +93,6 @@ func filterEligibleInstances(instances []database.Instance, now time.Time) map[u
 }
 
 func vote[Statement database.Voter](statementGroup []Statement, eligibleInstances map[uuid.UUID]database.Instance) (Statement, float64, []uuid.UUID, bool) {
-	// sum up the voting weights per status, counting only eligible instances
 	weightPerStatus := make(map[schemas.Status]float64)
 	var votes []Statement
 	var totalWeight float64
@@ -123,7 +116,6 @@ func vote[Statement database.Voter](statementGroup []Statement, eligibleInstance
 		return none, 0, []uuid.UUID{}, false
 	}
 
-	// determine the strongest and the second strongest status
 	var winner schemas.Status
 	var winnerWeight, runnerUpWeight float64
 	for status, weight := range weightPerStatus {

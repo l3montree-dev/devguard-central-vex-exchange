@@ -17,13 +17,11 @@ import (
 )
 
 const (
-	// MaximumPurlsPerQuery limits the work a single dataset query can cause.
 	MaximumPurlsPerQuery = 100_000
 	defaultPageSize      = 1000
 	maximumPageSize      = 10_000
 )
 
-// datasetOfCollector returns the dataset of the path, if the authenticated collector may publish it.
 func datasetOfCollector(ctx echo.Context) (string, error) {
 	collector := ctx.Get("collector").(CollectorConfig)
 	dataset := ctx.Param("dataset")
@@ -39,18 +37,20 @@ func toDatasetStatement(statement database.DatasetPathPatternStatement) schemas.
 
 // ListDatasetStatements godoc
 //
+//	@ID		listDatasetStatements
 //	@Summary		List the statements of a dataset
 //	@Description	Returns the statements ordered by id, one page at a time. Pass the next_cursor of a page as cursor to get the next one.
 //	@Tags			datasets
 //	@Produce		json
 //	@Param			dataset	path		string	true	"dataset"
+//	@Param			X-Collector-ID	header		string	true	"id of the collector"
 //	@Param			cursor	query		string	false	"id the page starts after"
 //	@Param			limit	query		int		false	"page size, at most 10000"	default(1000)
 //	@Success		200		{object}	schemas.DatasetStatementPage
 //	@Failure		400		{object}	ErrorResponse
 //	@Failure		401		{object}	ErrorResponse
 //	@Failure		403		{object}	ErrorResponse
-//	@Security		CollectorID && CollectorSecret
+//	@Security		CollectorSecret
 //	@Router			/datasets/{dataset}/statements [get]
 func (server *Server) ListDatasetStatements(ctx echo.Context) error {
 	dataset, err := datasetOfCollector(ctx)
@@ -89,18 +89,20 @@ func (server *Server) ListDatasetStatements(ctx echo.Context) error {
 
 // CreateDatasetStatement godoc
 //
+//	@ID		createDatasetStatement
 //	@Summary		Add a statement to a dataset
 //	@Description	Normalizes the statement and stores it. A statement with the same vulnerability and path pattern is updated instead.
 //	@Tags			datasets
 //	@Accept			json
 //	@Produce		json
 //	@Param			dataset		path		string							true	"dataset"
+//	@Param			X-Collector-ID		header		string							true	"id of the collector"
 //	@Param			statement	body		schemas.PathPatternVEXStatement	true	"statement, dataset and import_time are set by the exchange"
 //	@Success		200			{object}	schemas.DatasetStatement
 //	@Failure		400			{object}	ErrorResponse
 //	@Failure		401			{object}	ErrorResponse
 //	@Failure		403			{object}	ErrorResponse
-//	@Security		CollectorID && CollectorSecret
+//	@Security		CollectorSecret
 //	@Router			/datasets/{dataset}/statements [post]
 func (server *Server) CreateDatasetStatement(ctx echo.Context) error {
 	dataset, err := datasetOfCollector(ctx)
@@ -126,15 +128,17 @@ func (server *Server) CreateDatasetStatement(ctx echo.Context) error {
 
 // DeleteDatasetStatement godoc
 //
+//	@ID	deleteDatasetStatement
 //	@Summary	Delete a statement of a dataset
 //	@Tags		datasets
 //	@Param		dataset	path	string	true	"dataset"
+//	@Param		X-Collector-ID	header	string	true	"id of the collector"
 //	@Param		id		path	string	true	"statement id"
 //	@Success	204
 //	@Failure	401	{object}	ErrorResponse
 //	@Failure	403	{object}	ErrorResponse
 //	@Failure	404	{object}	ErrorResponse
-//	@Security	CollectorID && CollectorSecret
+//	@Security	CollectorSecret
 //	@Router		/datasets/{dataset}/statements/{id} [delete]
 func (server *Server) DeleteDatasetStatement(ctx echo.Context) error {
 	dataset, err := datasetOfCollector(ctx)
@@ -157,8 +161,6 @@ func (server *Server) DeleteDatasetStatement(ctx echo.Context) error {
 	return ctx.NoContent(http.StatusNoContent)
 }
 
-// validDatasetStatement normalizes the statement and checks it against its schema. It needs a purl to look it up
-// by.
 func validDatasetStatement(dataset string, statement schemas.PathPatternVEXStatement, importTime time.Time) (database.DatasetPathPatternStatement, error) {
 	statement = normalize.PathPatternStatement(statement)
 	statement.Dataset = &dataset
@@ -175,6 +177,7 @@ func validDatasetStatement(dataset string, statement schemas.PathPatternVEXState
 
 // QueryDatasets godoc
 //
+//	@ID		queryDatasets
 //	@Summary		Query the statements of the datasets about purls
 //	@Description	Returns the dataset statements whose path pattern ends with one of the purls, in every version. The instance checks the version constraints of the path patterns itself.
 //	@Tags			datasets

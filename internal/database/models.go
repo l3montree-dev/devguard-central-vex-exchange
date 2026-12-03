@@ -28,19 +28,16 @@ type Instance struct {
 	DynamicTrustScore float64        `gorm:"not null;default:1"`
 }
 
-// Vote is what the voting needs of a statement, independent of its kind.
 type Vote struct {
 	InstanceID uuid.UUID
 	Signature  uuid.UUID
 	Status     schemas.Status
 }
 
-// Voter is implemented by every kind of statement, so the voting does not depend on the kind.
 type Voter interface {
 	Vote() Vote
 }
 
-// CrowdsourcedPathPatternStatement is a path pattern statement an instance submitted.
 type CrowdsourcedPathPatternStatement struct {
 	ID         uuid.UUID `gorm:"type:uuid;primaryKey"`
 	InstanceID uuid.UUID `gorm:"not null;index"`
@@ -53,7 +50,7 @@ type CrowdsourcedPathPatternStatement struct {
 	UpdatedAt time.Time
 }
 
-// NewCrowdsourcedPathPatternStatement expects a normalized statement, so that equivalent statements get the same signature.
+// the statement has to be normalized, so equivalent statements get the same signature
 func NewCrowdsourcedPathPatternStatement(instanceID uuid.UUID, statement schemas.PathPatternVEXStatement) CrowdsourcedPathPatternStatement {
 	signature := PathPatternSignature(statement)
 	return CrowdsourcedPathPatternStatement{
@@ -73,7 +70,6 @@ func (statement CrowdsourcedPathPatternStatement) Vote() Vote {
 	return Vote{InstanceID: statement.InstanceID, Signature: statement.Signature, Status: statement.Status}
 }
 
-// CrowdsourcedCELStatement is a CEL statement an instance submitted.
 type CrowdsourcedCELStatement struct {
 	ID         uuid.UUID `gorm:"type:uuid;primaryKey"`
 	InstanceID uuid.UUID `gorm:"not null;index"`
@@ -86,7 +82,7 @@ type CrowdsourcedCELStatement struct {
 	UpdatedAt time.Time
 }
 
-// NewCrowdsourcedCELStatement expects a normalized statement, so that equivalent statements get the same signature.
+// the statement has to be normalized, so equivalent statements get the same signature
 func NewCrowdsourcedCELStatement(instanceID uuid.UUID, statement schemas.CELVEXStatement) CrowdsourcedCELStatement {
 	signature := CELSignature(statement)
 	return CrowdsourcedCELStatement{
@@ -105,7 +101,6 @@ func (statement CrowdsourcedCELStatement) Vote() Vote {
 	return Vote{InstanceID: statement.InstanceID, Signature: statement.Signature, Status: statement.Status}
 }
 
-// PathPatternRecommendation is the path pattern statement that won the voting on a candidate.
 type PathPatternRecommendation struct {
 	Signature uuid.UUID `gorm:"type:uuid;primaryKey"`
 
@@ -122,7 +117,6 @@ func (recommendation PathPatternRecommendation) ToSchema() schemas.VEXRecommenda
 	}
 }
 
-// CELRecommendation is the CEL statement that won the voting on a candidate.
 type CELRecommendation struct {
 	Signature uuid.UUID `gorm:"type:uuid;primaryKey"`
 
@@ -139,7 +133,6 @@ func (recommendation CELRecommendation) ToSchema() schemas.VEXRecommendation {
 	}
 }
 
-// hashToUUID derives a stable ID from the first 16 bytes of the SHA-256 hash.
 func hashToUUID(s string) uuid.UUID {
 	hash := sha256.Sum256([]byte(s))
 	id, err := uuid.FromBytes(hash[:16])
@@ -149,8 +142,7 @@ func hashToUUID(s string) uuid.UUID {
 	return id
 }
 
-// DatasetPathPatternStatement is a path pattern statement of an upstream dataset. Its indexed purl, the last purl of the path
-// pattern, is split into columns, so instances can look the statements up by the purls they know.
+// the last purl of the path pattern is split into columns, instances look the statements up by their purls
 type DatasetPathPatternStatement struct {
 	ID        uuid.UUID `gorm:"type:uuid;primaryKey"`
 	Signature uuid.UUID `gorm:"type:uuid;not null"`
@@ -164,8 +156,7 @@ type DatasetPathPatternStatement struct {
 	UpdatedAt time.Time
 }
 
-// NewDatasetPathPatternStatement expects a normalized statement with its dataset set. It returns false for a path pattern
-// without a purl, nothing could look such a statement up.
+// the statement has to be normalized and have its dataset set. A pattern without purl could never be looked up.
 func NewDatasetPathPatternStatement(statement schemas.PathPatternVEXStatement) (DatasetPathPatternStatement, bool) {
 	for i := len(statement.PathPattern) - 1; i >= 0; i-- {
 		ecosystem, purlWithoutVersion, version, ok := statement.PathPattern[i].Split()

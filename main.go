@@ -1,5 +1,3 @@
-// Package main is the exploitability exchange server.
-//
 //	@title			Exploitability Exchange
 //	@version		1.0
 //	@description	DevGuard instances submit their VEX statements and fetch the recommendations the exchange votes from them. Collectors publish the statements of upstream datasets, which instances query by purl.
@@ -12,15 +10,10 @@ package main
 //	@name						Signature
 //	@description				HTTP message signature (RFC 9421) over @method and content-digest with the P-256 key of the instance, together with the Signature-Input, Content-Digest and X-Fingerprint headers.
 
-//	@securityDefinitions.apikey	CollectorID
-//	@in							header
-//	@name						X-Collector-ID
-//	@description				Id of a collector configured on the exchange.
-
 //	@securityDefinitions.apikey	CollectorSecret
 //	@in							header
 //	@name						Authorization
-//	@description				Shared secret of the collector as "Bearer <secret>".
+//	@description				Shared secret of the collector as "Bearer <secret>", sent together with the X-Collector-ID header.
 
 //go:generate go run github.com/swaggo/swag/v2/cmd/swag@v2.0.0-rc6 init --v3.1 --generalInfo main.go --output docs --outputTypes json,yaml
 

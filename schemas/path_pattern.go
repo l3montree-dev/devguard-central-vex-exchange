@@ -42,9 +42,8 @@ func (pattern *PathPattern) Scan(src any) error {
 	return nil
 }
 
-// Split splits a purl path element into its ecosystem (the purl type), the purl without version, qualifiers and
-// subpath, and its version. It returns false for the wildcard. Instances look statements up by the purl without
-// version, so both sides have to split purls the same way.
+// instances look statements up by the purl without version, so the exchange and the instances have to split
+// purls the same way
 func (element PathElement) Split() (ecosystem string, purlWithoutVersion string, version string, ok bool) {
 	purl, err := packageurl.FromString(string(element))
 	if err != nil || purl.Type == "" || purl.Name == "" {

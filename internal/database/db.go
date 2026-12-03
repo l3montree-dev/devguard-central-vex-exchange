@@ -24,7 +24,7 @@ func Init() (*gorm.DB, error) {
 	return db, nil
 }
 
-// Migrate creates the tables of all models. The instances come first, the statements reference them.
+// the instances come first, the statements reference them
 func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&Instance{}, &CrowdsourcedPathPatternStatement{}, &CrowdsourcedCELStatement{}, &PathPatternRecommendation{}, &CELRecommendation{}, &DatasetPathPatternStatement{}); err != nil {
 		return err

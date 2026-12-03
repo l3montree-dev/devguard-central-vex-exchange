@@ -1,5 +1,3 @@
-// Package exchange is the exploitability exchange server: instances register, submit their VEX statements and
-// fetch the recommendations the voting on those statements produces.
 package exchange
 
 import (
@@ -46,7 +44,7 @@ func (server *Server) RegisterRoutes(e *echo.Echo) {
 	instanceRoutes.POST("/datasets/statements/query", server.QueryDatasets)
 }
 
-// ErrorResponse documents the body of every error response.
+// only for the API docs, echo writes this body for every error
 type ErrorResponse struct {
 	Message string `json:"message"`
 }
@@ -58,6 +56,7 @@ type registerRequest struct {
 
 // Register godoc
 //
+//	@ID		registerInstance
 //	@Summary		Register an instance
 //	@Description	Registers the public key of an instance. The request has to be signed with that key. Registering a known key again changes nothing.
 //	@Tags			instances
@@ -102,6 +101,7 @@ func (server *Server) register(publicKey string) error {
 
 // GetRecommendations godoc
 //
+//	@ID	getRecommendations
 //	@Summary	Get the recommendations
 //	@Description	Returns the statements that won the voting of the instances, with the confidence in them.
 //	@Tags		recommendations
@@ -132,7 +132,6 @@ func (server *Server) GetRecommendations(ctx echo.Context) error {
 	return ctx.JSON(http.StatusOK, response)
 }
 
-// RunRecommendationDaemon runs the voting once per interval, independently of the submissions.
 func (server *Server) RunRecommendationDaemon() {
 	ticker := time.NewTicker(RecommendationDaemonInterval)
 	defer ticker.Stop()
