@@ -1,6 +1,6 @@
-//	@title			Exploitability Exchange
-//	@version		1.0
-//	@description	DevGuard instances submit their VEX statements and fetch the recommendations the exchange votes from them. Collectors publish the statements of upstream datasets, which instances query by purl.
+// @title			Exploitability Exchange
+// @version		1.0
+// @description	DevGuard instances submit their VEX statements and fetch the recommendations the exchange votes from them. Collectors publish the statements of upstream datasets, which instances query by purl.
 package main
 
 // every security scheme needs its own comment block, swag names all schemes of a block after the first one
