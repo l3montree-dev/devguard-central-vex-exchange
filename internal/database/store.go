@@ -122,10 +122,9 @@ func DeleteDatasetPathPatternStatements(db *gorm.DB, dataset string, ids []uuid.
 	return result.RowsAffected, result.Error
 }
 
-func ListDatasetPathPatternStatements(db *gorm.DB, dataset string, after uuid.UUID, limit int) ([]DatasetPathPatternStatement, error) {
-	var statements []DatasetPathPatternStatement
-	err := db.Where("dataset = ? AND id > ?", dataset, after).Order("id").Limit(limit).Find(&statements).Error
-	return statements, err
+func DeleteDatasetPathPatternStatementsImportedBefore(db *gorm.DB, dataset string, before time.Time) (int64, error) {
+	result := db.Where("dataset = ? AND import_time < ?", dataset, before).Delete(&DatasetPathPatternStatement{})
+	return result.RowsAffected, result.Error
 }
 
 func matchesPurlsOrEcosystems(db *gorm.DB, purlsWithoutVersion []string, ecosystems []string, key string, after uuid.UUID, limit int) *gorm.DB {

@@ -12,6 +12,21 @@ components:
         message:
           type: string
       type: object
+    exchange.PruneRequest:
+      properties:
+        imported_before:
+          format: date-time
+          type: string
+      required:
+      - imported_before
+      type: object
+    exchange.PruneResult:
+      properties:
+        deleted:
+          type: integer
+      required:
+      - deleted
+      type: object
     exchange.registerRequest:
       properties:
         publicKey:
@@ -238,64 +253,6 @@ info:
 openapi: 3.1.0
 paths:
   /datasets/{dataset}/statements:
-    get:
-      description: Returns the statements ordered by id, one page at a time. Pass
-        the next_cursor of a page as cursor to get the next one.
-      operationId: listDatasetStatements
-      parameters:
-      - description: dataset
-        in: path
-        name: dataset
-        required: true
-        schema:
-          type: string
-      - description: id of the collector
-        in: header
-        name: X-Collector-ID
-        required: true
-        schema:
-          type: string
-      - description: id the page starts after
-        in: query
-        name: cursor
-        schema:
-          type: string
-      - description: page size, at most 10000
-        in: query
-        name: limit
-        schema:
-          default: 1000
-          type: integer
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/schemas.DatasetStatementPage'
-          description: OK
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/exchange.ErrorResponse'
-          description: Bad Request
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/exchange.ErrorResponse'
-          description: Unauthorized
-        "403":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/exchange.ErrorResponse'
-          description: Forbidden
-      security:
-      - CollectorSecret: []
-      summary: List the statements of a dataset
-      tags:
-      - datasets
     post:
       description: Normalizes the statements and stores them in one transaction. A
         statement with the same vulnerability and path pattern as a stored one updates
@@ -455,6 +412,68 @@ paths:
       security:
       - CollectorSecret: []
       summary: Get the latest timestamp of a dataset
+      tags:
+      - datasets
+  /datasets/{dataset}/statements/prune:
+    post:
+      description: A collector that wants to remove the statements its sources no
+        longer contain sends all statements again and then prunes the ones imported
+        before the import_time of its first batch. The dataset stays complete in the
+        meantime, and a run that fails before the prune deletes nothing.
+      operationId: pruneDatasetStatements
+      parameters:
+      - description: dataset
+        in: path
+        name: dataset
+        required: true
+        schema:
+          type: string
+      - description: id of the collector
+        in: header
+        name: X-Collector-ID
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/exchange.PruneRequest'
+              description: use an import_time returned by the exchange, the clocks
+                of collector and exchange may differ
+              summary: request
+        description: use an import_time returned by the exchange, the clocks of collector
+          and exchange may differ
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/exchange.PruneResult'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/exchange.ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/exchange.ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/exchange.ErrorResponse'
+          description: Forbidden
+      security:
+      - CollectorSecret: []
+      summary: Delete the statements of a dataset that were not imported since a point
+        in time
       tags:
       - datasets
   /datasets/statements/query:

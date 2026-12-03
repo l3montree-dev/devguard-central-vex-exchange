@@ -34,10 +34,10 @@ func (server *Server) RegisterRoutes(e *echo.Echo) {
 	e.POST("/instances/register", server.Register, RegistrationAuthMiddleware())
 
 	collectorRoutes := e.Group("/datasets/:dataset/statements", server.CollectorAuthMiddleware())
-	collectorRoutes.GET("", server.ListDatasetStatements)
 	collectorRoutes.POST("", server.CreateDatasetStatements)
 	// POST, a body on DELETE is dropped by some proxies and clients
 	collectorRoutes.POST("/delete", server.DeleteDatasetStatements)
+	collectorRoutes.POST("/prune", server.PruneDatasetStatements)
 	collectorRoutes.GET("/latest-timestamp", server.GetLatestDatasetTimestamp)
 
 	instanceRoutes := e.Group("", server.InstanceAuthMiddleware())

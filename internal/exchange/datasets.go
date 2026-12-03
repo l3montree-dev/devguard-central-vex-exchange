@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -33,58 +32,6 @@ func datasetOfCollector(ctx echo.Context) (string, error) {
 
 func toDatasetStatement(statement database.DatasetPathPatternStatement) schemas.DatasetStatement {
 	return schemas.DatasetStatement{ID: statement.ID.String(), Statement: statement.PathPatternVEXStatement}
-}
-
-// ListDatasetStatements godoc
-//
-//	@ID		listDatasetStatements
-//	@Summary		List the statements of a dataset
-//	@Description	Returns the statements ordered by id, one page at a time. Pass the next_cursor of a page as cursor to get the next one.
-//	@Tags			datasets
-//	@Produce		json
-//	@Param			dataset	path		string	true	"dataset"
-//	@Param			X-Collector-ID	header		string	true	"id of the collector"
-//	@Param			cursor	query		string	false	"id the page starts after"
-//	@Param			limit	query		int		false	"page size, at most 10000"	default(1000)
-//	@Success		200		{object}	schemas.DatasetStatementPage
-//	@Failure		400		{object}	ErrorResponse
-//	@Failure		401		{object}	ErrorResponse
-//	@Failure		403		{object}	ErrorResponse
-//	@Security		CollectorSecret
-//	@Router			/datasets/{dataset}/statements [get]
-func (server *Server) ListDatasetStatements(ctx echo.Context) error {
-	dataset, err := datasetOfCollector(ctx)
-	if err != nil {
-		return err
-	}
-
-	var after uuid.UUID
-	if cursor := ctx.QueryParam("cursor"); cursor != "" {
-		if after, err = uuid.Parse(cursor); err != nil {
-			return echo.NewHTTPError(http.StatusBadRequest, "invalid cursor")
-		}
-	}
-	limit := defaultPageSize
-	if value := ctx.QueryParam("limit"); value != "" {
-		if limit, err = strconv.Atoi(value); err != nil || limit < 1 || limit > maximumPageSize {
-			return echo.NewHTTPError(http.StatusBadRequest, "invalid limit")
-		}
-	}
-
-	statements, err := database.ListDatasetPathPatternStatements(server.db, dataset, after, limit)
-	if err != nil {
-		slog.Error("could not list dataset statements", "dataset", dataset, "err", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
-	}
-
-	page := schemas.DatasetStatementPage{Statements: make([]schemas.DatasetStatement, 0, len(statements))}
-	for _, statement := range statements {
-		page.Statements = append(page.Statements, toDatasetStatement(statement))
-	}
-	if len(statements) == limit {
-		page.NextCursor = statements[len(statements)-1].ID.String()
-	}
-	return ctx.JSON(http.StatusOK, page)
 }
 
 // CreateDatasetStatements godoc
@@ -118,7 +65,8 @@ func (server *Server) CreateDatasetStatements(ctx echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("at most %d statements per request", maximumPageSize))
 	}
 
-	importTime := time.Now()
+	// postgres stores microseconds, the import time a collector prunes with has to match the stored one
+	importTime := time.Now().Truncate(time.Microsecond)
 	datasetStatements := make([]database.DatasetPathPatternStatement, 0, len(statements))
 	indexOfID := make(map[uuid.UUID]int, len(statements))
 	for i, statement := range statements {
@@ -220,6 +168,54 @@ func (server *Server) DeleteDatasetStatements(ctx echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
 	return ctx.JSON(http.StatusOK, DeletedDatasetStatements{Deleted: deleted})
+}
+
+type PruneRequest struct {
+	ImportedBefore time.Time `json:"imported_before" validate:"required" format:"date-time"`
+}
+
+type PruneResult struct {
+	Deleted int64 `json:"deleted" validate:"required"`
+}
+
+// PruneDatasetStatements godoc
+//
+//	@ID				pruneDatasetStatements
+//	@Summary		Delete the statements of a dataset that were not imported since a point in time
+//	@Description	A collector that wants to remove the statements its sources no longer contain sends all statements again and then prunes the ones imported before the import_time of its first batch. The dataset stays complete in the meantime, and a run that fails before the prune deletes nothing.
+//	@Tags			datasets
+//	@Accept			json
+//	@Produce		json
+//	@Param			dataset			path		string			true	"dataset"
+//	@Param			X-Collector-ID	header		string			true	"id of the collector"
+//	@Param			request			body		PruneRequest	true	"use an import_time returned by the exchange, the clocks of collector and exchange may differ"
+//	@Success		200				{object}	PruneResult
+//	@Failure		400				{object}	ErrorResponse
+//	@Failure		401				{object}	ErrorResponse
+//	@Failure		403				{object}	ErrorResponse
+//	@Security		CollectorSecret
+//	@Router			/datasets/{dataset}/statements/prune [post]
+func (server *Server) PruneDatasetStatements(ctx echo.Context) error {
+	dataset, err := datasetOfCollector(ctx)
+	if err != nil {
+		return err
+	}
+
+	var request PruneRequest
+	if err := ctx.Bind(&request); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body").WithInternal(err)
+	}
+	if request.ImportedBefore.IsZero() {
+		return echo.NewHTTPError(http.StatusBadRequest, "imported_before is required")
+	}
+
+	deleted, err := database.DeleteDatasetPathPatternStatementsImportedBefore(server.db, dataset, request.ImportedBefore)
+	if err != nil {
+		slog.Error("could not prune dataset statements", "dataset", dataset, "err", err)
+		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
+	}
+	slog.Info("pruned dataset", "dataset", dataset, "imported_before", request.ImportedBefore, "deleted", deleted)
+	return ctx.JSON(http.StatusOK, PruneResult{Deleted: deleted})
 }
 
 func validDatasetStatement(dataset string, statement schemas.PathPatternVEXStatement, importTime time.Time) (database.DatasetPathPatternStatement, error) {
