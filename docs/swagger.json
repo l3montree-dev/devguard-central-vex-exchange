@@ -1,0 +1,670 @@
+{
+    "components": {
+        "schemas": {
+            "exchange.ErrorResponse": {
+                "properties": {
+                    "message": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "exchange.registerRequest": {
+                "properties": {
+                    "publicKey": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "schemas.CELVEXStatement": {
+                "properties": {
+                    "action_statement": {
+                        "description": "What consumers of an affected product should do.",
+                        "type": "string"
+                    },
+                    "cel_expression": {
+                        "description": "The condition the statement applies under, as submitted by the instance.\nStatements are identified by the normalized expression, so expressions only\ndiffering in the order of \u0026\u0026 and || operands are the same.",
+                        "type": "string"
+                    },
+                    "impact_statement": {
+                        "description": "ImpactStatement corresponds to the JSON schema field \"impact_statement\".",
+                        "type": "string"
+                    },
+                    "import_time": {
+                        "description": "When the statement was imported. Only the latest statement per normalized CEL\nexpression of an instance is kept, superseded ones are dropped on import.",
+                        "type": "string"
+                    },
+                    "justification": {
+                        "$ref": "#/components/schemas/schemas.Justification",
+                        "description": "Justification corresponds to the JSON schema field \"justification\"."
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/schemas.Status",
+                        "description": "Status corresponds to the JSON schema field \"status\"."
+                    }
+                },
+                "type": "object"
+            },
+            "schemas.DatasetQuery": {
+                "properties": {
+                    "datasets": {
+                        "description": "Datasets limits the query to these datasets, every dataset is queried if it is empty",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "purls": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "schemas.DatasetStatement": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "statement": {
+                        "$ref": "#/components/schemas/schemas.PathPatternVEXStatement"
+                    }
+                },
+                "type": "object"
+            },
+            "schemas.DatasetStatementPage": {
+                "properties": {
+                    "next_cursor": {
+                        "type": "string"
+                    },
+                    "statements": {
+                        "items": {
+                            "$ref": "#/components/schemas/schemas.DatasetStatement"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "schemas.Justification": {
+                "enum": [
+                    "component_not_present",
+                    "inline_mitigations_already_exist",
+                    "vulnerable_code_cannot_be_controlled_by_adversary",
+                    "vulnerable_code_not_in_execute_path",
+                    "vulnerable_code_not_present"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "JustificationComponentNotPresent",
+                    "JustificationInlineMitigationsAlreadyExist",
+                    "JustificationVulnerableCodeCannotBeControlledByAdversary",
+                    "JustificationVulnerableCodeNotInExecutePath",
+                    "JustificationVulnerableCodeNotPresent"
+                ]
+            },
+            "schemas.PathPatternVEXStatement": {
+                "properties": {
+                    "action_statement": {
+                        "description": "What consumers of an affected product should do.",
+                        "type": "string"
+                    },
+                    "dataset": {
+                        "description": "The upstream dataset the statement was taken from. Missing for statements of\nDevGuard instances.",
+                        "type": "string"
+                    },
+                    "impact_statement": {
+                        "description": "ImpactStatement corresponds to the JSON schema field \"impact_statement\".",
+                        "type": "string"
+                    },
+                    "import_time": {
+                        "description": "When the statement was imported. Only the latest statement per vulnerability\nand path pattern of a dataset or instance is kept, superseded ones are dropped\non import.",
+                        "type": "string"
+                    },
+                    "justification": {
+                        "$ref": "#/components/schemas/schemas.Justification",
+                        "description": "Justification corresponds to the JSON schema field \"justification\"."
+                    },
+                    "path_pattern": {
+                        "description": "PathPattern corresponds to the JSON schema field \"path_pattern\".",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/schemas.Status",
+                        "description": "Status corresponds to the JSON schema field \"status\"."
+                    },
+                    "vulnerability": {
+                        "description": "Vulnerability corresponds to the JSON schema field \"vulnerability\".",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "schemas.Status": {
+                "enum": [
+                    "affected",
+                    "fixed",
+                    "not_affected",
+                    "under_investigation"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "StatusAffected",
+                    "StatusFixed",
+                    "StatusNotAffected",
+                    "StatusUnderInvestigation"
+                ]
+            },
+            "schemas.VEXRecommendation": {
+                "properties": {
+                    "cel_statement": {
+                        "$ref": "#/components/schemas/schemas.CELVEXStatement",
+                        "description": "CELStatement corresponds to the JSON schema field \"cel_statement\"."
+                    },
+                    "confidence_score": {
+                        "description": "How confident the exchange is in the statement, from 0 to 1. It grows with the\nvoting weight supporting the statement and its share of the total weight.",
+                        "type": "number"
+                    },
+                    "path_pattern_statement": {
+                        "$ref": "#/components/schemas/schemas.PathPatternVEXStatement",
+                        "description": "PathPatternStatement corresponds to the JSON schema field\n\"path_pattern_statement\"."
+                    }
+                },
+                "type": "object"
+            },
+            "schemas.VEXSubmission": {
+                "properties": {
+                    "cel_statements": {
+                        "items": {
+                            "$ref": "#/components/schemas/schemas.CELVEXStatement"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "path_pattern_statements": {
+                        "items": {
+                            "$ref": "#/components/schemas/schemas.PathPatternVEXStatement"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            }
+        },
+        "securitySchemes": {
+            "InstanceSignature": {
+                "description": "Shared secret of the collector as \"Bearer \u003csecret\u003e\".",
+                "in": "header",
+                "name": "Authorization",
+                "type": "apiKey"
+            }
+        }
+    },
+    "info": {
+        "description": "DevGuard instances submit their VEX statements and fetch the recommendations the exchange votes from them. Collectors publish the statements of upstream datasets, which instances query by purl.",
+        "title": "Exploitability Exchange",
+        "version": "1.0"
+    },
+    "externalDocs": {
+        "description": "",
+        "url": ""
+    },
+    "paths": {
+        "/datasets/statements/query": {
+            "post": {
+                "description": "Returns the dataset statements whose path pattern ends with one of the purls, in every version. The instance checks the version constraints of the path patterns itself.",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/schemas.DatasetQuery",
+                                "summary": "query",
+                                "description": "purls, at most 100000"
+                            }
+                        }
+                    },
+                    "description": "purls, at most 100000",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/schemas.PathPatternVEXStatement"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/exchange.ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/exchange.ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    }
+                },
+                "security": [
+                    {
+                        "InstanceSignature": []
+                    }
+                ],
+                "summary": "Query the statements of the datasets about purls",
+                "tags": [
+                    "datasets"
+                ]
+            }
+        },
+        "/datasets/{dataset}/statements": {
+            "get": {
+                "description": "Returns the statements ordered by id, one page at a time. Pass the next_cursor of a page as cursor to get the next one.",
+                "parameters": [
+                    {
+                        "description": "dataset",
+                        "in": "path",
+                        "name": "dataset",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "id the page starts after",
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "page size, at most 10000",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "default": 1000,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/schemas.DatasetStatementPage"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/exchange.ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/exchange.ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/exchange.ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    }
+                },
+                "security": [
+                    {
+                        "CollectorID": []
+                    },
+                    {
+                        "CollectorSecret": []
+                    }
+                ],
+                "summary": "List the statements of a dataset",
+                "tags": [
+                    "datasets"
+                ]
+            },
+            "post": {
+                "description": "Normalizes the statement and stores it. A statement with the same vulnerability and path pattern is updated instead.",
+                "parameters": [
+                    {
+                        "description": "dataset",
+                        "in": "path",
+                        "name": "dataset",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/schemas.PathPatternVEXStatement",
+                                "summary": "statement",
+                                "description": "statement, dataset and import_time are set by the exchange"
+                            }
+                        }
+                    },
+                    "description": "statement, dataset and import_time are set by the exchange",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/schemas.DatasetStatement"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/exchange.ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/exchange.ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/exchange.ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    }
+                },
+                "security": [
+                    {
+                        "CollectorID": []
+                    },
+                    {
+                        "CollectorSecret": []
+                    }
+                ],
+                "summary": "Add a statement to a dataset",
+                "tags": [
+                    "datasets"
+                ]
+            }
+        },
+        "/datasets/{dataset}/statements/{id}": {
+            "delete": {
+                "parameters": [
+                    {
+                        "description": "dataset",
+                        "in": "path",
+                        "name": "dataset",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "statement id",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/exchange.ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/exchange.ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/exchange.ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    }
+                },
+                "security": [
+                    {
+                        "CollectorID": []
+                    },
+                    {
+                        "CollectorSecret": []
+                    }
+                ],
+                "summary": "Delete a statement of a dataset",
+                "tags": [
+                    "datasets"
+                ]
+            }
+        },
+        "/instances/register": {
+            "post": {
+                "description": "Registers the public key of an instance. The request has to be signed with that key. Registering a known key again changes nothing.",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/exchange.registerRequest",
+                                "summary": "request",
+                                "description": "hex encoded X and Y of the P-256 public key"
+                            }
+                        }
+                    },
+                    "description": "hex encoded X and Y of the P-256 public key",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/exchange.ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/exchange.ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    }
+                },
+                "security": [
+                    {
+                        "InstanceSignature": []
+                    }
+                ],
+                "summary": "Register an instance",
+                "tags": [
+                    "instances"
+                ]
+            }
+        },
+        "/recommendations": {
+            "get": {
+                "description": "Returns the statements that won the voting of the instances, with the confidence in them.",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/schemas.VEXRecommendation"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/exchange.ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    }
+                },
+                "security": [
+                    {
+                        "InstanceSignature": []
+                    }
+                ],
+                "summary": "Get the recommendations",
+                "tags": [
+                    "recommendations"
+                ]
+            }
+        },
+        "/vex-statements": {
+            "post": {
+                "description": "Replaces the statements of the instance with the submitted ones. CEL statements that only check one vulnerability and a path pattern are converted into path pattern statements, statements that do not match their schema are dropped.",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/schemas.VEXSubmission",
+                                "summary": "submission",
+                                "description": "statements, import_time is set by the exchange"
+                            }
+                        }
+                    },
+                    "description": "statements, import_time is set by the exchange",
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/exchange.ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/exchange.ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    }
+                },
+                "security": [
+                    {
+                        "InstanceSignature": []
+                    }
+                ],
+                "summary": "Submit the statements of an instance",
+                "tags": [
+                    "statements"
+                ]
+            }
+        }
+    },
+    "openapi": "3.1.0"
+}

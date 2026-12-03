@@ -1,0 +1,8 @@
+# Copy to config.yaml or point CONFIG_PATH at your file. ${VARIABLES} are read from the environment.
+collectors:
+  - id: devguard-collector
+    # at least 32 characters, e.g. openssl rand -hex 32
+    secret: ${DEVGUARD_COLLECTOR_SECRET}
+    datasets:
+      - rancher
+      - nodejs

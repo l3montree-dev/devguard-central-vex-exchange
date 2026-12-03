@@ -40,8 +40,8 @@ type Voter interface {
 	Vote() Vote
 }
 
-// PathPatternStatement is a path pattern statement an instance submitted.
-type PathPatternStatement struct {
+// CrowdsourcedPathPatternStatement is a path pattern statement an instance submitted.
+type CrowdsourcedPathPatternStatement struct {
 	ID         uuid.UUID `gorm:"type:uuid;primaryKey"`
 	InstanceID uuid.UUID `gorm:"not null;index"`
 	Instance   Instance  `gorm:"foreignKey:InstanceID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE"`
@@ -53,10 +53,10 @@ type PathPatternStatement struct {
 	UpdatedAt time.Time
 }
 
-// NewPathPatternStatement expects a normalized statement, so that equivalent statements get the same signature.
-func NewPathPatternStatement(instanceID uuid.UUID, statement schemas.PathPatternVEXStatement) PathPatternStatement {
+// NewCrowdsourcedPathPatternStatement expects a normalized statement, so that equivalent statements get the same signature.
+func NewCrowdsourcedPathPatternStatement(instanceID uuid.UUID, statement schemas.PathPatternVEXStatement) CrowdsourcedPathPatternStatement {
 	signature := PathPatternSignature(statement)
-	return PathPatternStatement{
+	return CrowdsourcedPathPatternStatement{
 		ID:                      hashToUUID(fmt.Sprintf("%s/%s", instanceID, signature)),
 		InstanceID:              instanceID,
 		Signature:               signature,
@@ -69,12 +69,12 @@ func PathPatternSignature(statement schemas.PathPatternVEXStatement) uuid.UUID {
 	return hashToUUID(fmt.Sprintf("path_pattern/%s/%s", statement.Vulnerability, pathPattern))
 }
 
-func (statement PathPatternStatement) Vote() Vote {
+func (statement CrowdsourcedPathPatternStatement) Vote() Vote {
 	return Vote{InstanceID: statement.InstanceID, Signature: statement.Signature, Status: statement.Status}
 }
 
-// CELStatement is a CEL statement an instance submitted.
-type CELStatement struct {
+// CrowdsourcedCELStatement is a CEL statement an instance submitted.
+type CrowdsourcedCELStatement struct {
 	ID         uuid.UUID `gorm:"type:uuid;primaryKey"`
 	InstanceID uuid.UUID `gorm:"not null;index"`
 	Instance   Instance  `gorm:"foreignKey:InstanceID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE"`
@@ -86,10 +86,10 @@ type CELStatement struct {
 	UpdatedAt time.Time
 }
 
-// NewCELStatement expects a normalized statement, so that equivalent statements get the same signature.
-func NewCELStatement(instanceID uuid.UUID, statement schemas.CELVEXStatement) CELStatement {
+// NewCrowdsourcedCELStatement expects a normalized statement, so that equivalent statements get the same signature.
+func NewCrowdsourcedCELStatement(instanceID uuid.UUID, statement schemas.CELVEXStatement) CrowdsourcedCELStatement {
 	signature := CELSignature(statement)
-	return CELStatement{
+	return CrowdsourcedCELStatement{
 		ID:              hashToUUID(fmt.Sprintf("%s/%s", instanceID, signature)),
 		InstanceID:      instanceID,
 		Signature:       signature,
@@ -101,7 +101,7 @@ func CELSignature(statement schemas.CELVEXStatement) uuid.UUID {
 	return hashToUUID("cel/" + statement.CELExpression)
 }
 
-func (statement CELStatement) Vote() Vote {
+func (statement CrowdsourcedCELStatement) Vote() Vote {
 	return Vote{InstanceID: statement.InstanceID, Signature: statement.Signature, Status: statement.Status}
 }
 
@@ -148,3 +148,51 @@ func hashToUUID(s string) uuid.UUID {
 	}
 	return id
 }
+
+// DatasetPathPatternStatement is a path pattern statement of an upstream dataset. Its indexed purl, the last purl of the path
+// pattern, is split into columns, so instances can look the statements up by the purls they know.
+type DatasetPathPatternStatement struct {
+	ID        uuid.UUID `gorm:"type:uuid;primaryKey"`
+	Signature uuid.UUID `gorm:"type:uuid;not null"`
+
+	Ecosystem          string `gorm:"type:text;not null"`
+	PurlWithoutVersion string `gorm:"type:text;not null;index"`
+	Version            string `gorm:"type:text;not null"`
+
+	schemas.PathPatternVEXStatement
+
+	UpdatedAt time.Time
+}
+
+// NewDatasetPathPatternStatement expects a normalized statement with its dataset set. It returns false for a path pattern
+// without a purl, nothing could look such a statement up.
+func NewDatasetPathPatternStatement(statement schemas.PathPatternVEXStatement) (DatasetPathPatternStatement, bool) {
+	for i := len(statement.PathPattern) - 1; i >= 0; i-- {
+		ecosystem, purlWithoutVersion, version, ok := statement.PathPattern[i].Split()
+		if !ok {
+			continue
+		}
+		signature := PathPatternSignature(statement)
+		return DatasetPathPatternStatement{
+			ID:                      hashToUUID(fmt.Sprintf("%s/%s", *statement.Dataset, signature)),
+			Signature:               signature,
+			Ecosystem:               ecosystem,
+			PurlWithoutVersion:      purlWithoutVersion,
+			Version:                 version,
+			PathPatternVEXStatement: statement,
+		}, true
+	}
+	return DatasetPathPatternStatement{}, false
+}
+
+func (CrowdsourcedPathPatternStatement) TableName() string {
+	return "crowdsourced_path_pattern_vex_statements"
+}
+
+func (CrowdsourcedCELStatement) TableName() string { return "crowdsourced_cel_vex_statements" }
+
+func (DatasetPathPatternStatement) TableName() string { return "dataset_path_pattern_vex_statements" }
+
+func (PathPatternRecommendation) TableName() string { return "path_pattern_vex_recommendations" }
+
+func (CELRecommendation) TableName() string { return "cel_vex_recommendations" }

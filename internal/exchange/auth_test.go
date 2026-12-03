@@ -183,7 +183,7 @@ func TestSecurity_InstanceAuthMiddleware_RejectsInvalidRequests(t *testing.T) {
 	})
 
 	t.Run("method changed after signing", func(t *testing.T) {
-		e.PUT("/test", instanceFingerprintHandler, NewServer(db).InstanceAuthMiddleware())
+		e.PUT("/test", instanceFingerprintHandler, NewServer(db, Config{}).InstanceAuthMiddleware())
 		request := newTestRequest(`{}`)
 		signRequest(t, privateKey, publicKey, request)
 		request.Method = http.MethodPut

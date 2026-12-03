@@ -1,11 +1,34 @@
+// Package main is the exploitability exchange server.
+//
+//	@title			Exploitability Exchange
+//	@version		1.0
+//	@description	DevGuard instances submit their VEX statements and fetch the recommendations the exchange votes from them. Collectors publish the statements of upstream datasets, which instances query by purl.
 package main
+
+// every security scheme needs its own comment block, swag names all schemes of a block after the first one
+
+//	@securityDefinitions.apikey	InstanceSignature
+//	@in							header
+//	@name						Signature
+//	@description				HTTP message signature (RFC 9421) over @method and content-digest with the P-256 key of the instance, together with the Signature-Input, Content-Digest and X-Fingerprint headers.
+
+//	@securityDefinitions.apikey	CollectorID
+//	@in							header
+//	@name						X-Collector-ID
+//	@description				Id of a collector configured on the exchange.
+
+//	@securityDefinitions.apikey	CollectorSecret
+//	@in							header
+//	@name						Authorization
+//	@description				Shared secret of the collector as "Bearer <secret>".
+
+//go:generate go run github.com/swaggo/swag/v2/cmd/swag@v2.0.0-rc6 init --v3.1 --generalInfo main.go --output docs --outputTypes json,yaml
 
 import (
 	"errors"
 	"log/slog"
 	"net/http"
 	"os"
-	"time"
 
 	"github.com/joho/godotenv"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database"
@@ -40,24 +63,7 @@ func initLogger() {
 	slog.SetDefault(logger)
 }
 
-func runHealthcheck() {
-	client := http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Get("http://localhost:8080/health")
-	if err != nil {
-		os.Exit(1)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		os.Exit(1)
-	}
-	os.Exit(0)
-}
-
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
-		runHealthcheck()
-	}
-
 	initLogger()
 
 	err := godotenv.Load()
@@ -71,7 +77,16 @@ func main() {
 		return
 	}
 
-	server := exchange.NewServer(db)
+	configPath := os.Getenv("CONFIG_PATH")
+	if configPath == "" {
+		configPath = "config.yaml"
+	}
+	config, err := exchange.LoadConfig(configPath)
+	if err != nil {
+		slog.Error("failed to load config", "path", configPath, "err", err)
+		return
+	}
+	server := exchange.NewServer(db, config)
 	go server.RunRecommendationDaemon()
 
 	e := echo.New()

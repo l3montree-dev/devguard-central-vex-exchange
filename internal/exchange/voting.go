@@ -22,11 +22,11 @@ const (
 // scores with the result.
 func (server *Server) UpdateRecommendations() error {
 	return server.db.Transaction(func(tx *gorm.DB) error {
-		pathPatternStatements, err := database.GetAll[database.PathPatternStatement](tx)
+		pathPatternStatements, err := database.GetAll[database.CrowdsourcedPathPatternStatement](tx)
 		if err != nil {
 			return err
 		}
-		celStatements, err := database.GetAll[database.CELStatement](tx)
+		celStatements, err := database.GetAll[database.CrowdsourcedCELStatement](tx)
 		if err != nil {
 			return err
 		}
@@ -40,14 +40,14 @@ func (server *Server) UpdateRecommendations() error {
 
 		// number of lost votings per instance ID
 		lostVotingsPerInstance := make(map[uuid.UUID]int)
-		pathPatternRecommendations := voteOnCandidates(pathPatternStatements, eligibleInstances, lostVotingsPerInstance, func(winningVote database.PathPatternStatement, confidenceScore float64) database.PathPatternRecommendation {
+		pathPatternRecommendations := voteOnCandidates(pathPatternStatements, eligibleInstances, lostVotingsPerInstance, func(winningVote database.CrowdsourcedPathPatternStatement, confidenceScore float64) database.PathPatternRecommendation {
 			return database.PathPatternRecommendation{
 				Signature:               winningVote.Signature,
 				PathPatternVEXStatement: winningVote.PathPatternVEXStatement,
 				ConfidenceScore:         confidenceScore,
 			}
 		})
-		celRecommendations := voteOnCandidates(celStatements, eligibleInstances, lostVotingsPerInstance, func(winningVote database.CELStatement, confidenceScore float64) database.CELRecommendation {
+		celRecommendations := voteOnCandidates(celStatements, eligibleInstances, lostVotingsPerInstance, func(winningVote database.CrowdsourcedCELStatement, confidenceScore float64) database.CELRecommendation {
 			return database.CELRecommendation{
 				Signature:       winningVote.Signature,
 				CELVEXStatement: winningVote.CELVEXStatement,

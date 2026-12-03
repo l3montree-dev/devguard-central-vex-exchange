@@ -20,19 +20,35 @@ const (
 )
 
 type Server struct {
-	db *gorm.DB
+	db         *gorm.DB
+	collectors map[string]CollectorConfig
 }
 
-func NewServer(db *gorm.DB) *Server {
-	return &Server{db: db}
+func NewServer(db *gorm.DB, config Config) *Server {
+	collectors := make(map[string]CollectorConfig, len(config.Collectors))
+	for _, collector := range config.Collectors {
+		collectors[collector.ID] = collector
+	}
+	return &Server{db: db, collectors: collectors}
 }
 
 func (server *Server) RegisterRoutes(e *echo.Echo) {
 	e.POST("/instances/register", server.Register, RegistrationAuthMiddleware())
 
+	collectorRoutes := e.Group("/datasets/:dataset/statements", server.CollectorAuthMiddleware())
+	collectorRoutes.GET("", server.ListDatasetStatements)
+	collectorRoutes.POST("", server.CreateDatasetStatement)
+	collectorRoutes.DELETE("/:id", server.DeleteDatasetStatement)
+
 	instanceRoutes := e.Group("", server.InstanceAuthMiddleware())
 	instanceRoutes.POST("/vex-statements", server.SubmitStatements)
 	instanceRoutes.GET("/recommendations", server.GetRecommendations)
+	instanceRoutes.POST("/datasets/statements/query", server.QueryDatasets)
+}
+
+// ErrorResponse documents the body of every error response.
+type ErrorResponse struct {
+	Message string `json:"message"`
 }
 
 // the fingerprint is not part of the request, the server derives it from the public key
@@ -40,7 +56,18 @@ type registerRequest struct {
 	PublicKey string `json:"publicKey"`
 }
 
-// Register is idempotent, a known key is registered again without changes.
+// Register godoc
+//
+//	@Summary		Register an instance
+//	@Description	Registers the public key of an instance. The request has to be signed with that key. Registering a known key again changes nothing.
+//	@Tags			instances
+//	@Accept			json
+//	@Param			request	body	registerRequest	true	"hex encoded X and Y of the P-256 public key"
+//	@Success		201
+//	@Failure		400	{object}	ErrorResponse
+//	@Failure		401	{object}	ErrorResponse
+//	@Security		InstanceSignature
+//	@Router			/instances/register [post]
 func (server *Server) Register(ctx echo.Context) error {
 	var request registerRequest
 	if err := ctx.Bind(&request); err != nil {
@@ -73,6 +100,16 @@ func (server *Server) register(publicKey string) error {
 	return nil
 }
 
+// GetRecommendations godoc
+//
+//	@Summary	Get the recommendations
+//	@Description	Returns the statements that won the voting of the instances, with the confidence in them.
+//	@Tags		recommendations
+//	@Produce	json
+//	@Success	200	{array}		schemas.VEXRecommendation
+//	@Failure	401	{object}	ErrorResponse
+//	@Security	InstanceSignature
+//	@Router		/recommendations [get]
 func (server *Server) GetRecommendations(ctx echo.Context) error {
 	pathPatternRecommendations, err := database.GetAll[database.PathPatternRecommendation](server.db)
 	if err != nil {

@@ -20,7 +20,18 @@ const (
 	VEXStatementExpirationDuration = 3 * 24 * time.Hour
 )
 
-// SubmitStatements replaces the statements of the instance with the submitted ones.
+// SubmitStatements godoc
+//
+//	@Summary		Submit the statements of an instance
+//	@Description	Replaces the statements of the instance with the submitted ones. CEL statements that only check one vulnerability and a path pattern are converted into path pattern statements, statements that do not match their schema are dropped.
+//	@Tags			statements
+//	@Accept			json
+//	@Param			submission	body	schemas.VEXSubmission	true	"statements, import_time is set by the exchange"
+//	@Success		204
+//	@Failure		400	{object}	ErrorResponse
+//	@Failure		401	{object}	ErrorResponse
+//	@Security		InstanceSignature
+//	@Router			/vex-statements [post]
 func (server *Server) SubmitStatements(ctx echo.Context) error {
 	instance := GetInstance(ctx)
 
@@ -45,9 +56,9 @@ func (server *Server) SubmitStatements(ctx echo.Context) error {
 // validStatements normalizes the submitted statements and sets their import time. CEL statements that only
 // check one vulnerability and a path pattern become path pattern statements. Every statement that does not
 // match its schema afterwards is dropped.
-func validStatements(instanceID uuid.UUID, submission schemas.VEXSubmission, importTime time.Time) ([]database.PathPatternStatement, []database.CELStatement) {
-	pathPatternStatements := make([]database.PathPatternStatement, 0, len(submission.PathPatternStatements))
-	celStatements := make([]database.CELStatement, 0, len(submission.CELStatements))
+func validStatements(instanceID uuid.UUID, submission schemas.VEXSubmission, importTime time.Time) ([]database.CrowdsourcedPathPatternStatement, []database.CrowdsourcedCELStatement) {
+	pathPatternStatements := make([]database.CrowdsourcedPathPatternStatement, 0, len(submission.PathPatternStatements))
+	celStatements := make([]database.CrowdsourcedCELStatement, 0, len(submission.CELStatements))
 	dropped := 0
 
 	acceptPathPatternStatement := func(statement schemas.PathPatternVEXStatement) {
@@ -59,7 +70,7 @@ func validStatements(instanceID uuid.UUID, submission schemas.VEXSubmission, imp
 			dropped++
 			return
 		}
-		pathPatternStatements = append(pathPatternStatements, database.NewPathPatternStatement(instanceID, statement))
+		pathPatternStatements = append(pathPatternStatements, database.NewCrowdsourcedPathPatternStatement(instanceID, statement))
 	}
 
 	for _, statement := range submission.PathPatternStatements {
@@ -82,7 +93,7 @@ func validStatements(instanceID uuid.UUID, submission schemas.VEXSubmission, imp
 			dropped++
 			continue
 		}
-		celStatements = append(celStatements, database.NewCELStatement(instanceID, statement))
+		celStatements = append(celStatements, database.NewCrowdsourcedCELStatement(instanceID, statement))
 	}
 
 	if dropped > 0 {

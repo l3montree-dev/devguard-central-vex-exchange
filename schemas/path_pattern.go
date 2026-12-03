@@ -4,6 +4,8 @@ import (
 	"database/sql/driver"
 	"fmt"
 	"strings"
+
+	"github.com/package-url/packageurl-go"
 )
 
 // a path pattern is stored as its elements separated by spaces, the schema does not allow whitespace in a path
@@ -38,4 +40,20 @@ func (pattern *PathPattern) Scan(src any) error {
 		(*pattern)[i] = PathElement(element)
 	}
 	return nil
+}
+
+// Split splits a purl path element into its ecosystem (the purl type), the purl without version, qualifiers and
+// subpath, and its version. It returns false for the wildcard. Instances look statements up by the purl without
+// version, so both sides have to split purls the same way.
+func (element PathElement) Split() (ecosystem string, purlWithoutVersion string, version string, ok bool) {
+	purl, err := packageurl.FromString(string(element))
+	if err != nil || purl.Type == "" || purl.Name == "" {
+		return "", "", "", false
+	}
+	// built from the decoded parts, the encoding of the namespace must not change the key
+	name := purl.Name
+	if purl.Namespace != "" {
+		name = purl.Namespace + "/" + name
+	}
+	return purl.Type, "pkg:" + purl.Type + "/" + name, purl.Version, true
 }

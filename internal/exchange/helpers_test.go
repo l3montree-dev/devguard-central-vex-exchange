@@ -88,7 +88,7 @@ func setupServer(t *testing.T) (*Server, *gorm.DB) {
 		quoted[i] = `"` + table + `"`
 	}
 	require.NoError(t, testDB.Exec("TRUNCATE TABLE "+strings.Join(quoted, ", ")+" RESTART IDENTITY CASCADE").Error)
-	return NewServer(testDB), testDB
+	return NewServer(testDB, Config{}), testDB
 }
 
 // setupRoutes serves the routes with the same middlewares as in production.

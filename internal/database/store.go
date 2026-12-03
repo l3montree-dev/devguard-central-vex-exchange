@@ -1,6 +1,7 @@
 package database
 
 import (
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -45,7 +46,7 @@ func ReplaceDynamicTrustScores(db *gorm.DB, dynamicTrustScores map[uuid.UUID]flo
 	})
 }
 
-func ReplaceStatementsForInstance(db *gorm.DB, instanceID uuid.UUID, pathPatternStatements []PathPatternStatement, celStatements []CELStatement) error {
+func ReplaceStatementsForInstance(db *gorm.DB, instanceID uuid.UUID, pathPatternStatements []CrowdsourcedPathPatternStatement, celStatements []CrowdsourcedCELStatement) error {
 	return db.Transaction(func(tx *gorm.DB) error {
 		if err := replaceForInstance(tx, instanceID, pathPatternStatements); err != nil {
 			return err
@@ -63,10 +64,10 @@ func replaceForInstance[Statement any](tx *gorm.DB, instanceID uuid.UUID, statem
 
 func DeleteStatementsOlderThan(db *gorm.DB, cutoffTime time.Time) error {
 	return db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("updated_at < ?", cutoffTime).Delete(&PathPatternStatement{}).Error; err != nil {
+		if err := tx.Where("updated_at < ?", cutoffTime).Delete(&CrowdsourcedPathPatternStatement{}).Error; err != nil {
 			return err
 		}
-		return tx.Where("updated_at < ?", cutoffTime).Delete(&CELStatement{}).Error
+		return tx.Where("updated_at < ?", cutoffTime).Delete(&CrowdsourcedCELStatement{}).Error
 	})
 }
 
@@ -95,4 +96,51 @@ func createInBatches[Model any](tx *gorm.DB, models []Model) error {
 		return err
 	}
 	return tx.CreateInBatches(models, batchSize).Error
+}
+
+// UpsertDatasetPathPatternStatement creates the statement or updates the one with the same vulnerability and
+// path pattern.
+func UpsertDatasetPathPatternStatement(db *gorm.DB, statement *DatasetPathPatternStatement) error {
+	return db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, UpdateAll: true}).Create(statement).Error
+}
+
+// DeleteDatasetPathPatternStatement returns gorm.ErrRecordNotFound if the dataset has no statement with the id.
+func DeleteDatasetPathPatternStatement(db *gorm.DB, dataset string, id uuid.UUID) error {
+	result := db.Where("dataset = ? AND id = ?", dataset, id).Delete(&DatasetPathPatternStatement{})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
+// ListDatasetPathPatternStatements returns up to limit statements of the dataset with an id greater than after,
+// ordered by id.
+func ListDatasetPathPatternStatements(db *gorm.DB, dataset string, after uuid.UUID, limit int) ([]DatasetPathPatternStatement, error) {
+	var statements []DatasetPathPatternStatement
+	err := db.Where("dataset = ? AND id > ?", dataset, after).Order("id").Limit(limit).Find(&statements).Error
+	return statements, err
+}
+
+// postgres allows 65535 parameters per statement
+const purlsPerQuery = 10000
+
+// GetDatasetStatementsByPurls returns the statements indexed by one of the purls, limited to the datasets unless
+// datasets is empty.
+func GetDatasetStatementsByPurls(db *gorm.DB, purlsWithoutVersion []string, datasets []string) ([]DatasetPathPatternStatement, error) {
+	var statements []DatasetPathPatternStatement
+	for chunk := range slices.Chunk(purlsWithoutVersion, purlsPerQuery) {
+		query := db.Where("purl_without_version IN ?", chunk)
+		if len(datasets) > 0 {
+			query = query.Where("dataset IN ?", datasets)
+		}
+		var found []DatasetPathPatternStatement
+		if err := query.Find(&found).Error; err != nil {
+			return nil, err
+		}
+		statements = append(statements, found...)
+	}
+	return statements, nil
 }

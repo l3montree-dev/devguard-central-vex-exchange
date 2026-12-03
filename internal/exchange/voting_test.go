@@ -45,9 +45,9 @@ func createInstance(t *testing.T, db *gorm.DB, name string, trustScore float64, 
 	return instance
 }
 
-func createStatement(t *testing.T, db *gorm.DB, instanceID uuid.UUID, expression string, assessment schemas.Status) database.CELStatement {
+func createStatement(t *testing.T, db *gorm.DB, instanceID uuid.UUID, expression string, assessment schemas.Status) database.CrowdsourcedCELStatement {
 	t.Helper()
-	statement := database.NewCELStatement(instanceID, schemas.CELVEXStatement{
+	statement := database.NewCrowdsourcedCELStatement(instanceID, schemas.CELVEXStatement{
 		CELExpression: expression,
 		Status:        assessment,
 	})
@@ -128,11 +128,11 @@ func TestUpdateRecommendations_TakesStatementFromWinningVote(t *testing.T) {
 
 	// the losing vote is created first, so it would be the first vote of the group
 	loser := createInstance(t, db, "loser", 0.8, oldInstance())
-	losingVote := database.NewCELStatement(loser.ID, schemas.CELVEXStatement{CELExpression: expression, Status: testAssessmentSecondary, ActionStatement: new("loser action")})
+	losingVote := database.NewCrowdsourcedCELStatement(loser.ID, schemas.CELVEXStatement{CELExpression: expression, Status: testAssessmentSecondary, ActionStatement: new("loser action")})
 	require.NoError(t, db.Create(&losingVote).Error)
 	for i := range 4 {
 		winner := createInstance(t, db, fmt.Sprintf("winner-%d", i), 0.8, oldInstance())
-		winningVote := database.NewCELStatement(winner.ID, schemas.CELVEXStatement{CELExpression: expression, Status: testAssessmentPrimary, ImpactStatement: new("winner impact"), Justification: new(schemas.JustificationVulnerableCodeNotPresent)})
+		winningVote := database.NewCrowdsourcedCELStatement(winner.ID, schemas.CELVEXStatement{CELExpression: expression, Status: testAssessmentPrimary, ImpactStatement: new("winner impact"), Justification: new(schemas.JustificationVulnerableCodeNotPresent)})
 		require.NoError(t, db.Create(&winningVote).Error)
 	}
 
@@ -211,7 +211,7 @@ func TestUpdateRecommendations_GroupsPathPatternStatementsByVulnerabilityAndPatt
 
 	for i := range 3 {
 		instance := createInstance(t, db, fmt.Sprintf("voter-%d", i), 0.5, oldInstance())
-		statement := database.NewPathPatternStatement(instance.ID, schemas.PathPatternVEXStatement{
+		statement := database.NewCrowdsourcedPathPatternStatement(instance.ID, schemas.PathPatternVEXStatement{
 			Vulnerability: "CVE-2025-0002",
 			PathPattern:   pattern,
 			Status:        testAssessmentPrimary,
@@ -220,7 +220,7 @@ func TestUpdateRecommendations_GroupsPathPatternStatementsByVulnerabilityAndPatt
 	}
 	// a different pattern is a different candidate without enough voters
 	other := createInstance(t, db, "other-pattern", 0.5, oldInstance())
-	otherStatement := database.NewPathPatternStatement(other.ID, schemas.PathPatternVEXStatement{
+	otherStatement := database.NewCrowdsourcedPathPatternStatement(other.ID, schemas.PathPatternVEXStatement{
 		Vulnerability: "CVE-2025-0002",
 		PathPattern:   schemas.PathPattern{"pkg:npm/example-lib@>=2.0.0,<2.3.1"},
 		Status:        testAssessmentSecondary,
@@ -317,7 +317,7 @@ func TestUpdateRecommendations_DynamicTrustScoreIsRecalculatedFromOne(t *testing
 	})
 
 	t.Run("instance recovers once it votes with the majority", func(t *testing.T) {
-		require.NoError(t, db.Where("instance_id = ?", loserID).Delete(&database.CELStatement{}).Error)
+		require.NoError(t, db.Where("instance_id = ?", loserID).Delete(&database.CrowdsourcedCELStatement{}).Error)
 		createStatement(t, db, loserID, expression, testAssessmentPrimary)
 
 		require.NoError(t, server.UpdateRecommendations())

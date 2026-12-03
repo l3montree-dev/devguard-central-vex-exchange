@@ -5,12 +5,14 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database"
 	"github.com/labstack/echo/v4"
@@ -87,6 +89,23 @@ func RegistrationAuthMiddleware() echo.MiddlewareFunc {
 			if err := verifyRequest(publicKey, ctx.Request()); err != nil {
 				return echo.NewHTTPError(http.StatusUnauthorized, "invalid signature").WithInternal(err)
 			}
+			return next(ctx)
+		}
+	}
+}
+
+// CollectorAuthMiddleware lets only requests through that carry the shared secret of a configured collector.
+func (server *Server) CollectorAuthMiddleware() echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(ctx echo.Context) error {
+			collector, ok := server.collectors[ctx.Request().Header.Get("X-Collector-ID")]
+			secret, hasSecret := strings.CutPrefix(ctx.Request().Header.Get(echo.HeaderAuthorization), "Bearer ")
+			// the secret is compared in constant time, so its content cannot be guessed from the response time
+			if !ok || !hasSecret || subtle.ConstantTimeCompare([]byte(secret), []byte(collector.Secret)) != 1 {
+				return echo.NewHTTPError(http.StatusUnauthorized, "invalid collector credentials")
+			}
+
+			ctx.Set("collector", collector)
 			return next(ctx)
 		}
 	}

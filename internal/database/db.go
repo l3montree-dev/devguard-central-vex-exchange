@@ -26,7 +26,11 @@ func Init() (*gorm.DB, error) {
 
 // Migrate creates the tables of all models. The instances come first, the statements reference them.
 func Migrate(db *gorm.DB) error {
-	return db.AutoMigrate(&Instance{}, &PathPatternStatement{}, &CELStatement{}, &PathPatternRecommendation{}, &CELRecommendation{})
+	if err := db.AutoMigrate(&Instance{}, &CrowdsourcedPathPatternStatement{}, &CrowdsourcedCELStatement{}, &PathPatternRecommendation{}, &CELRecommendation{}, &DatasetPathPatternStatement{}); err != nil {
+		return err
+	}
+	// the dataset column comes from the embedded schema type, which cannot carry an index tag
+	return db.Exec("CREATE INDEX IF NOT EXISTS idx_dataset_path_pattern_vex_statements_dataset ON dataset_path_pattern_vex_statements (dataset)").Error
 }
 
 const maxPostgresParams = 65535
