@@ -1,13 +1,14 @@
 services:
   db:
-    image: postgres:16.2
+    image: registry.opencode.de/bundesdruckerei-gmbh/plain-images/postgresql:18.7-alpine@sha256:0225665e1de6fdae69b202036f71e5de9d2c1ab455651983c32ac3c7bd3f472c
+    user: postgres
     env_file: .env
-    ports: 
+    ports:
       - "5432:5432"
     volumes:
-      - meindb:/var/lib/postgresql/data
+      - db:/var/lib/postgresql
 volumes:
-  meindb: {}
+  db: {}
     
 
 
