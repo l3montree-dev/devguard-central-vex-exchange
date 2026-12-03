@@ -38,8 +38,11 @@ func (server *Server) UpdateRecommendations() error {
 
 		lostVotingsPerInstance := make(map[uuid.UUID]int)
 		pathPatternRecommendations := voteOnCandidates(pathPatternStatements, eligibleInstances, lostVotingsPerInstance, func(winningVote database.CrowdsourcedPathPatternStatement, confidenceScore float64) database.PathPatternRecommendation {
+			// a pattern without purl cannot be queried, it keeps empty lookup columns
+			purlIndex, _ := database.NewPurlIndex(winningVote.PathPattern)
 			return database.PathPatternRecommendation{
 				Signature:               winningVote.Signature,
+				PurlIndex:               purlIndex,
 				PathPatternVEXStatement: winningVote.PathPatternVEXStatement,
 				ConfidenceScore:         confidenceScore,
 			}

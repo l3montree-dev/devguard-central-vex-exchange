@@ -117,15 +117,27 @@ func ListDatasetPathPatternStatements(db *gorm.DB, dataset string, after uuid.UU
 	return statements, err
 }
 
-func GetDatasetStatementsByPurls(db *gorm.DB, purlsWithoutVersion []string, datasets []string) ([]DatasetPathPatternStatement, error) {
+// matchesPurlsOrEcosystems pages through the rows ordered by the key column
+func matchesPurlsOrEcosystems(db *gorm.DB, purlsWithoutVersion []string, ecosystems []string, key string, after uuid.UUID, limit int) *gorm.DB {
 	// a single array parameter instead of an IN list, postgres allows at most 65535 parameters per statement
-	query := db.Where("purl_without_version = ANY(?)", pq.Array(purlsWithoutVersion))
+	return db.Where("(purl_without_version = ANY(?) OR ecosystem = ANY(?))", pq.Array(purlsWithoutVersion), pq.Array(ecosystems)).
+		Where(key+" > ?", after).Order(key).Limit(limit)
+}
+
+func QueryDatasetStatements(db *gorm.DB, purlsWithoutVersion []string, ecosystems []string, datasets []string, after uuid.UUID, limit int) ([]DatasetPathPatternStatement, error) {
+	query := matchesPurlsOrEcosystems(db, purlsWithoutVersion, ecosystems, "id", after, limit)
 	if len(datasets) > 0 {
 		query = query.Where("dataset = ANY(?)", pq.Array(datasets))
 	}
 	var statements []DatasetPathPatternStatement
 	err := query.Find(&statements).Error
 	return statements, err
+}
+
+func QueryPathPatternRecommendations(db *gorm.DB, purlsWithoutVersion []string, ecosystems []string, after uuid.UUID, limit int) ([]PathPatternRecommendation, error) {
+	var recommendations []PathPatternRecommendation
+	err := matchesPurlsOrEcosystems(db, purlsWithoutVersion, ecosystems, "signature", after, limit).Find(&recommendations).Error
+	return recommendations, err
 }
 
 func LatestDatasetTimestamp(db *gorm.DB, dataset string) (*time.Time, error) {

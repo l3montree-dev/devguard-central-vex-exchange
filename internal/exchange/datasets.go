@@ -202,16 +202,54 @@ func validDatasetStatement(dataset string, statement schemas.PathPatternVEXState
 	return datasetStatement, nil
 }
 
+type parsedQuery struct {
+	purlsWithoutVersion []string
+	ecosystems          []string
+	after               uuid.UUID
+	limit               int
+}
+
+func parseQuery(query schemas.Query) (parsedQuery, error) {
+	if len(query.Purls) > MaximumPurlsPerQuery {
+		return parsedQuery{}, echo.NewHTTPError(http.StatusBadRequest, "too many purls")
+	}
+	parsed := parsedQuery{ecosystems: query.Ecosystems, limit: defaultPageSize}
+	if query.Limit != 0 {
+		if query.Limit < 0 || query.Limit > maximumPageSize {
+			return parsedQuery{}, echo.NewHTTPError(http.StatusBadRequest, "invalid limit")
+		}
+		parsed.limit = query.Limit
+	}
+	if query.Cursor != "" {
+		after, err := uuid.Parse(query.Cursor)
+		if err != nil {
+			return parsedQuery{}, echo.NewHTTPError(http.StatusBadRequest, "invalid cursor")
+		}
+		parsed.after = after
+	}
+
+	seen := make(map[string]struct{}, len(query.Purls))
+	for _, purl := range query.Purls {
+		_, purlWithoutVersion, _, ok := schemas.PathElement(purl).Split()
+		if _, duplicate := seen[purlWithoutVersion]; !ok || duplicate {
+			continue
+		}
+		seen[purlWithoutVersion] = struct{}{}
+		parsed.purlsWithoutVersion = append(parsed.purlsWithoutVersion, purlWithoutVersion)
+	}
+	return parsed, nil
+}
+
 // QueryDatasets godoc
 //
-//	@ID		queryDatasets
-//	@Summary		Query the statements of the datasets about purls
-//	@Description	Returns the dataset statements whose path pattern ends with one of the purls, in every version. The instance checks the version constraints of the path patterns itself.
+//	@ID				queryDatasets
+//	@Summary		Query the statements of the datasets about purls or ecosystems
+//	@Description	Returns the dataset statements whose path pattern ends with one of the purls in any version, or with a purl of one of the ecosystems, one page at a time. The instance checks the version constraints of the path patterns itself.
 //	@Tags			datasets
 //	@Accept			json
 //	@Produce		json
-//	@Param			query	body		schemas.DatasetQuery	true	"purls, at most 100000"
-//	@Success		200		{array}		schemas.PathPatternVEXStatement
+//	@Param			query	body		schemas.DatasetQuery	true	"at most 100000 purls, a page has at most 10000 statements"
+//	@Success		200		{object}	schemas.DatasetStatementPage
 //	@Failure		400		{object}	ErrorResponse
 //	@Failure		401		{object}	ErrorResponse
 //	@Security		InstanceSignature
@@ -221,33 +259,23 @@ func (server *Server) QueryDatasets(ctx echo.Context) error {
 	if err := ctx.Bind(&query); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body").WithInternal(err)
 	}
-	if len(query.Purls) > MaximumPurlsPerQuery {
-		return echo.NewHTTPError(http.StatusBadRequest, "too many purls")
+	parsed, err := parseQuery(query.Query)
+	if err != nil {
+		return err
 	}
 
-	purlsWithoutVersion := make([]string, 0, len(query.Purls))
-	seen := make(map[string]struct{}, len(query.Purls))
-	for _, purl := range query.Purls {
-		_, purlWithoutVersion, _, ok := schemas.PathElement(purl).Split()
-		if !ok {
-			continue
-		}
-		if _, ok := seen[purlWithoutVersion]; ok {
-			continue
-		}
-		seen[purlWithoutVersion] = struct{}{}
-		purlsWithoutVersion = append(purlsWithoutVersion, purlWithoutVersion)
-	}
-
-	statements, err := database.GetDatasetStatementsByPurls(server.db, purlsWithoutVersion, query.Datasets)
+	statements, err := database.QueryDatasetStatements(server.db, parsed.purlsWithoutVersion, parsed.ecosystems, query.Datasets, parsed.after, parsed.limit)
 	if err != nil {
 		slog.Error("could not query dataset statements", "err", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
 
-	response := make([]schemas.PathPatternVEXStatement, 0, len(statements))
+	page := schemas.DatasetStatementPage{Statements: make([]schemas.DatasetStatement, 0, len(statements))}
 	for _, statement := range statements {
-		response = append(response, statement.PathPatternVEXStatement)
+		page.Statements = append(page.Statements, toDatasetStatement(statement))
 	}
-	return ctx.JSON(http.StatusOK, response)
+	if len(statements) == parsed.limit {
+		page.NextCursor = statements[len(statements)-1].ID.String()
+	}
+	return ctx.JSON(http.StatusOK, page)
 }

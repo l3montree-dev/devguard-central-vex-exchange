@@ -8,12 +8,26 @@ type VEXSubmission struct {
 	CELStatements         []CELVEXStatement         `json:"cel_statements"`
 }
 
-// a purl matches the statements about the same package in every version, the instance checks the version
-// constraints of the path pattern itself
+// a path pattern matches if its last purl is one of the purls in any version, the instance checks the version
+// constraints itself, or belongs to one of the ecosystems
+type Query struct {
+	Purls      []string `json:"purls,omitempty"`
+	Ecosystems []string `json:"ecosystems,omitempty"`
+	// next_cursor of the previous page
+	Cursor string `json:"cursor,omitempty"`
+	Limit  int    `json:"limit,omitempty"`
+}
+
 type DatasetQuery struct {
-	Purls []string `json:"purls"`
+	Query
 	// every dataset if empty
 	Datasets []string `json:"datasets,omitempty"`
+}
+
+// CEL recommendations cannot be matched by purl, all of them are on the first page
+type RecommendationPage struct {
+	Recommendations []VEXRecommendation `json:"recommendations"`
+	NextCursor      string              `json:"next_cursor,omitempty"`
 }
 
 // statements with the same vulnerability and path pattern have the same id

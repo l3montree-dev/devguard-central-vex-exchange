@@ -48,6 +48,10 @@
             },
             "schemas.DatasetQuery": {
                 "properties": {
+                    "cursor": {
+                        "description": "next_cursor of the previous page",
+                        "type": "string"
+                    },
                     "datasets": {
                         "description": "every dataset if empty",
                         "items": {
@@ -55,6 +59,16 @@
                         },
                         "type": "array",
                         "uniqueItems": false
+                    },
+                    "ecosystems": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "limit": {
+                        "type": "integer"
                     },
                     "purls": {
                         "items": {
@@ -151,9 +165,54 @@
                         "$ref": "#/components/schemas/schemas.Status",
                         "description": "Status corresponds to the JSON schema field \"status\"."
                     },
+                    "timestamp": {
+                        "description": "When the source issued or last changed the statement. Collectors only send the\nstatements of a dataset that are not older than its latest timestamp.",
+                        "type": "string"
+                    },
                     "vulnerability": {
                         "description": "Vulnerability corresponds to the JSON schema field \"vulnerability\".",
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "schemas.Query": {
+                "properties": {
+                    "cursor": {
+                        "description": "next_cursor of the previous page",
+                        "type": "string"
+                    },
+                    "ecosystems": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "limit": {
+                        "type": "integer"
+                    },
+                    "purls": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "schemas.RecommendationPage": {
+                "properties": {
+                    "next_cursor": {
+                        "type": "string"
+                    },
+                    "recommendations": {
+                        "items": {
+                            "$ref": "#/components/schemas/schemas.VEXRecommendation"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     }
                 },
                 "type": "object"
@@ -237,7 +296,7 @@
     "paths": {
         "/datasets/statements/query": {
             "post": {
-                "description": "Returns the dataset statements whose path pattern ends with one of the purls, in every version. The instance checks the version constraints of the path patterns itself.",
+                "description": "Returns the dataset statements whose path pattern ends with one of the purls in any version, or with a purl of one of the ecosystems, one page at a time. The instance checks the version constraints of the path patterns itself.",
                 "operationId": "queryDatasets",
                 "requestBody": {
                     "content": {
@@ -245,11 +304,11 @@
                             "schema": {
                                 "$ref": "#/components/schemas/schemas.DatasetQuery",
                                 "summary": "query",
-                                "description": "purls, at most 100000"
+                                "description": "at most 100000 purls, a page has at most 10000 statements"
                             }
                         }
                     },
-                    "description": "purls, at most 100000",
+                    "description": "at most 100000 purls, a page has at most 10000 statements",
                     "required": true
                 },
                 "responses": {
@@ -257,10 +316,7 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "items": {
-                                        "$ref": "#/components/schemas/schemas.PathPatternVEXStatement"
-                                    },
-                                    "type": "array"
+                                    "$ref": "#/components/schemas/schemas.DatasetStatementPage"
                                 }
                             }
                         },
@@ -292,7 +348,7 @@
                         "InstanceSignature": []
                     }
                 ],
-                "summary": "Query the statements of the datasets about purls",
+                "summary": "Query the statements of the datasets about purls or ecosystems",
                 "tags": [
                     "datasets"
                 ]
@@ -678,23 +734,43 @@
                 ]
             }
         },
-        "/recommendations": {
-            "get": {
-                "description": "Returns the statements that won the voting of the instances, with the confidence in them.",
-                "operationId": "getRecommendations",
+        "/recommendations/query": {
+            "post": {
+                "description": "Returns the path pattern recommendations whose path pattern ends with one of the purls in any version, or with a purl of one of the ecosystems, one page at a time. CEL recommendations cannot be matched by purl, all of them are on the first page. The instance checks the version constraints of the path patterns itself.",
+                "operationId": "queryRecommendations",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/schemas.Query",
+                                "summary": "query",
+                                "description": "at most 100000 purls, a page has at most 10000 path pattern recommendations"
+                            }
+                        }
+                    },
+                    "description": "at most 100000 purls, a page has at most 10000 path pattern recommendations",
+                    "required": true
+                },
                 "responses": {
                     "200": {
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "items": {
-                                        "$ref": "#/components/schemas/schemas.VEXRecommendation"
-                                    },
-                                    "type": "array"
+                                    "$ref": "#/components/schemas/schemas.RecommendationPage"
                                 }
                             }
                         },
                         "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/exchange.ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
                     },
                     "401": {
                         "content": {
@@ -712,7 +788,7 @@
                         "InstanceSignature": []
                     }
                 ],
-                "summary": "Get the recommendations",
+                "summary": "Query the recommendations about purls or ecosystems",
                 "tags": [
                     "recommendations"
                 ]

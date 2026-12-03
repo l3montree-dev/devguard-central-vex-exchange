@@ -41,7 +41,7 @@ func (server *Server) RegisterRoutes(e *echo.Echo) {
 
 	instanceRoutes := e.Group("", server.InstanceAuthMiddleware())
 	instanceRoutes.POST("/vex-statements", server.SubmitStatements)
-	instanceRoutes.GET("/recommendations", server.GetRecommendations)
+	instanceRoutes.POST("/recommendations/query", server.QueryRecommendations)
 	instanceRoutes.POST("/datasets/statements/query", server.QueryDatasets)
 }
 
@@ -100,37 +100,54 @@ func (server *Server) register(publicKey string) error {
 	return nil
 }
 
-// GetRecommendations godoc
+// QueryRecommendations godoc
 //
-//	@ID	getRecommendations
-//	@Summary	Get the recommendations
-//	@Description	Returns the statements that won the voting of the instances, with the confidence in them.
-//	@Tags		recommendations
-//	@Produce	json
-//	@Success	200	{array}		schemas.VEXRecommendation
-//	@Failure	401	{object}	ErrorResponse
-//	@Security	InstanceSignature
-//	@Router		/recommendations [get]
-func (server *Server) GetRecommendations(ctx echo.Context) error {
-	pathPatternRecommendations, err := database.GetAll[database.PathPatternRecommendation](server.db)
-	if err != nil {
-		slog.Error("could not load path pattern recommendations", "err", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
+//	@ID				queryRecommendations
+//	@Summary		Query the recommendations about purls or ecosystems
+//	@Description	Returns the path pattern recommendations whose path pattern ends with one of the purls in any version, or with a purl of one of the ecosystems, one page at a time. CEL recommendations cannot be matched by purl, all of them are on the first page. The instance checks the version constraints of the path patterns itself.
+//	@Tags			recommendations
+//	@Accept			json
+//	@Produce		json
+//	@Param			query	body		schemas.Query	true	"at most 100000 purls, a page has at most 10000 path pattern recommendations"
+//	@Success		200		{object}	schemas.RecommendationPage
+//	@Failure		400		{object}	ErrorResponse
+//	@Failure		401		{object}	ErrorResponse
+//	@Security		InstanceSignature
+//	@Router			/recommendations/query [post]
+func (server *Server) QueryRecommendations(ctx echo.Context) error {
+	var query schemas.Query
+	if err := ctx.Bind(&query); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body").WithInternal(err)
 	}
-	celRecommendations, err := database.GetAll[database.CELRecommendation](server.db)
+	parsed, err := parseQuery(query)
 	if err != nil {
-		slog.Error("could not load cel recommendations", "err", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
+		return err
 	}
 
-	response := make([]schemas.VEXRecommendation, 0, len(pathPatternRecommendations)+len(celRecommendations))
+	pathPatternRecommendations, err := database.QueryPathPatternRecommendations(server.db, parsed.purlsWithoutVersion, parsed.ecosystems, parsed.after, parsed.limit)
+	if err != nil {
+		slog.Error("could not query path pattern recommendations", "err", err)
+		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
+	}
+	var celRecommendations []database.CELRecommendation
+	if query.Cursor == "" {
+		if celRecommendations, err = database.GetAll[database.CELRecommendation](server.db); err != nil {
+			slog.Error("could not load cel recommendations", "err", err)
+			return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
+		}
+	}
+
+	page := schemas.RecommendationPage{Recommendations: make([]schemas.VEXRecommendation, 0, len(pathPatternRecommendations)+len(celRecommendations))}
 	for _, recommendation := range pathPatternRecommendations {
-		response = append(response, recommendation.ToSchema())
+		page.Recommendations = append(page.Recommendations, recommendation.ToSchema())
 	}
 	for _, recommendation := range celRecommendations {
-		response = append(response, recommendation.ToSchema())
+		page.Recommendations = append(page.Recommendations, recommendation.ToSchema())
 	}
-	return ctx.JSON(http.StatusOK, response)
+	if len(pathPatternRecommendations) == parsed.limit {
+		page.NextCursor = pathPatternRecommendations[len(pathPatternRecommendations)-1].Signature.String()
+	}
+	return ctx.JSON(http.StatusOK, page)
 }
 
 func (server *Server) RunRecommendationDaemon() {

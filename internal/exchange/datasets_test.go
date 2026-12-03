@@ -164,40 +164,100 @@ func TestSecurity_DatasetStatements_RequireCollectorOfTheDataset(t *testing.T) {
 	assert.Empty(t, stored)
 }
 
-func TestQueryDatasets_FindsStatementsByPurlInEveryVersion(t *testing.T) {
+// signedQuery posts the query as a registered instance and decodes the page
+func signedQuery[Page any](t *testing.T, e *echo.Echo, db *gorm.DB, path string, query any) Page {
+	t.Helper()
+	privateKey, publicKey := generateKey(t)
+	createRegisteredInstance(t, db, publicKey, false)
+	body, err := json.Marshal(query)
+	require.NoError(t, err)
+	request := newRequest(http.MethodPost, path, string(body))
+	signRequest(t, privateKey, publicKey, request)
+	response := serve(e, request)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var page Page
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &page))
+	return page
+}
+
+func TestQueryDatasets_FindsStatementsByPurlInEveryVersionOrByEcosystem(t *testing.T) {
 	e, db := setupDatasetRoutes(t)
 	createDatasetStatement(t, e, "rancher", rancherStatement("CVE-2026-1001", "pkg:golang/lambda-time@*", "*", "pkg:golang/stdlib@v1.24.11"))
 	createDatasetStatement(t, e, "rancher", rancherStatement("CVE-2026-1002", "pkg:golang/lambda-time@*", "*"))
 	createDatasetStatement(t, e, "rancher", rancherStatement("CVE-2026-1003", "pkg:npm/lib@1.0.0"))
-	privateKey, publicKey := generateKey(t)
-	createRegisteredInstance(t, db, publicKey, false)
-
-	query := func(query schemas.DatasetQuery) []schemas.PathPatternVEXStatement {
-		body, _ := json.Marshal(query)
-		request := newRequest(http.MethodPost, "/datasets/statements/query", string(body))
-		signRequest(t, privateKey, publicKey, request)
-		response := serve(e, request)
-		require.Equal(t, http.StatusOK, response.Code)
-		var statements []schemas.PathPatternVEXStatement
-		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &statements))
-		return statements
+	query := func(query schemas.DatasetQuery) []string {
+		page := signedQuery[schemas.DatasetStatementPage](t, e, db, "/datasets/statements/query", query)
+		var vulnerabilities []string
+		for _, statement := range page.Statements {
+			vulnerabilities = append(vulnerabilities, statement.Statement.Vulnerability)
+		}
+		return vulnerabilities
 	}
 
-	statements := query(schemas.DatasetQuery{Purls: []string{"pkg:golang/stdlib@v1.22.0", "pkg:golang/lambda-time@v2.0.0"}})
-	vulnerabilities := make([]string, 0, len(statements))
-	for _, statement := range statements {
-		vulnerabilities = append(vulnerabilities, statement.Vulnerability)
-	}
-	assert.ElementsMatch(t, []string{"CVE-2026-1001", "CVE-2026-1002"}, vulnerabilities, "the version is checked by the instance")
-
-	assert.Empty(t, query(schemas.DatasetQuery{Purls: []string{"pkg:golang/stdlib@v1.22.0"}, Datasets: []string{"nodejs"}}))
-	assert.Empty(t, query(schemas.DatasetQuery{Purls: []string{"pkg:golang/other@v1.0.0"}}))
+	assert.ElementsMatch(t, []string{"CVE-2026-1001", "CVE-2026-1002"}, query(schemas.DatasetQuery{Query: schemas.Query{Purls: []string{"pkg:golang/stdlib@v1.22.0", "pkg:golang/lambda-time@v2.0.0"}}}), "the version is checked by the instance")
+	assert.ElementsMatch(t, []string{"CVE-2026-1003"}, query(schemas.DatasetQuery{Query: schemas.Query{Ecosystems: []string{"npm"}}}))
+	assert.ElementsMatch(t, []string{"CVE-2026-1003"}, query(schemas.DatasetQuery{Query: schemas.Query{Purls: []string{"pkg:golang/other@v1.0.0"}, Ecosystems: []string{"npm"}}}))
+	assert.Empty(t, query(schemas.DatasetQuery{Query: schemas.Query{Ecosystems: []string{"golang"}}, Datasets: []string{"nodejs"}}))
 }
 
-func TestSecurity_QueryDatasets_RequiresSignedInstance(t *testing.T) {
+func TestQueryDatasets_Pages(t *testing.T) {
+	e, db := setupDatasetRoutes(t)
+	for _, vulnerability := range []string{"CVE-2026-1001", "CVE-2026-1002", "CVE-2026-1003"} {
+		createDatasetStatement(t, e, "rancher", rancherStatement(vulnerability, "pkg:npm/lib@1.0.0"))
+	}
+
+	first := signedQuery[schemas.DatasetStatementPage](t, e, db, "/datasets/statements/query", schemas.DatasetQuery{Query: schemas.Query{Ecosystems: []string{"npm"}, Limit: 2}})
+	require.Len(t, first.Statements, 2)
+	second := signedQuery[schemas.DatasetStatementPage](t, e, db, "/datasets/statements/query", schemas.DatasetQuery{Query: schemas.Query{Ecosystems: []string{"npm"}, Limit: 2, Cursor: first.NextCursor}})
+	require.Len(t, second.Statements, 1)
+	assert.Empty(t, second.NextCursor)
+}
+
+func TestQueryRecommendations_FindsPathPatternsByPurlOrEcosystemAndEveryCELRecommendation(t *testing.T) {
+	server, db := setupServer(t)
+	e := echo.New()
+	server.RegisterRoutes(e)
+	celExpression := testExpression("CVE-2026-2001")
+	createVoters(t, db, 3, "cel", celExpression, schemas.StatusNotAffected, 0.5, oldInstance())
+	for i, pattern := range []schemas.PathPattern{{"pkg:golang/lambda-time@*", "*", "pkg:golang/stdlib@v1.24.11"}, {"pkg:npm/lib@1.0.0"}, {"pkg:npm/other@1.0.0"}} {
+		for j := range 3 {
+			instance := createInstance(t, db, fmt.Sprintf("voter-%d-%d", i, j), 0.5, oldInstance())
+			statement := database.NewCrowdsourcedPathPatternStatement(instance.ID, rancherStatement(fmt.Sprintf("CVE-2026-100%d", i), pattern...))
+			require.NoError(t, db.Create(&statement).Error)
+		}
+	}
+	require.NoError(t, server.UpdateRecommendations())
+	query := func(query schemas.Query) schemas.RecommendationPage {
+		return signedQuery[schemas.RecommendationPage](t, e, db, "/recommendations/query", query)
+	}
+	found := func(page schemas.RecommendationPage) []string {
+		var found []string
+		for _, recommendation := range page.Recommendations {
+			if recommendation.PathPatternStatement != nil {
+				found = append(found, recommendation.PathPatternStatement.Vulnerability)
+			} else {
+				found = append(found, recommendation.CELStatement.CELExpression)
+			}
+		}
+		return found
+	}
+
+	assert.ElementsMatch(t, []string{"CVE-2026-1000", celExpression}, found(query(schemas.Query{Purls: []string{"pkg:golang/stdlib@v1.22.0"}})))
+	assert.ElementsMatch(t, []string{"CVE-2026-1001", "CVE-2026-1002", celExpression}, found(query(schemas.Query{Ecosystems: []string{"npm"}})))
+
+	first := query(schemas.Query{Ecosystems: []string{"npm"}, Limit: 1})
+	require.Len(t, first.Recommendations, 2, "one path pattern recommendation and the CEL recommendation")
+	second := query(schemas.Query{Ecosystems: []string{"npm"}, Limit: 1, Cursor: first.NextCursor})
+	assert.Len(t, found(second), 1, "the CEL recommendations are only on the first page")
+	assert.NotContains(t, found(second), celExpression)
+}
+
+func TestSecurity_QueriesRequireSignedInstance(t *testing.T) {
 	e, _ := setupDatasetRoutes(t)
-	response := serve(e, newRequest(http.MethodPost, "/datasets/statements/query", `{"purls":["pkg:npm/lib@1.0.0"]}`))
-	assert.Equal(t, http.StatusUnauthorized, response.Code)
+	for _, path := range []string{"/datasets/statements/query", "/recommendations/query"} {
+		response := serve(e, newRequest(http.MethodPost, path, `{"purls":["pkg:npm/lib@1.0.0"]}`))
+		assert.Equal(t, http.StatusUnauthorized, response.Code, path)
+	}
 }
 
 func TestLoadConfig(t *testing.T) {
