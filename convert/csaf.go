@@ -1,6 +1,7 @@
 package convert
 
 import (
+	"slices"
 	"strings"
 
 	gocsaf "github.com/gocsaf/csaf/v3/csaf"
@@ -130,15 +131,22 @@ func CSAF(advisory *gocsaf.Advisory) []schemas.PathPatternVEXStatement {
 				if product == "" {
 					return
 				}
-				impact := impacts[productID]
-				if impact == "" && status == schemas.StatusNotAffected && flags[productID] == "" {
+				impact, label := impacts[productID], flags[productID]
+				// some sources, like rancher, repeat the justification label as impact
+				if slices.Contains(justifications, schemas.Justification(impact)) {
+					if label == "" {
+						label = impact
+					}
+					impact = ""
+				}
+				if impact == "" && status == schemas.StatusNotAffected && label == "" {
 					impact = description
 				}
 				statement := schemas.PathPatternVEXStatement{
 					Vulnerability:   name,
 					PathPattern:     pathPattern(product, component),
 					Status:          status,
-					Justification:   justification(status, flags[productID]),
+					Justification:   justification(status, label),
 					ImpactStatement: nonEmpty(impact),
 					ActionStatement: nonEmpty(actions[productID]),
 				}
