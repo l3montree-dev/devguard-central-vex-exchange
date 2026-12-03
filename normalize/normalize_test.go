@@ -19,6 +19,8 @@ func TestPathPattern(t *testing.T) {
 		{"wildcards between elements are kept", schemas.PathPattern{"*", "A", "*", "B"}, schemas.PathPattern{"A", "*", "B"}},
 		{"only wildcards", schemas.PathPattern{"*", "*"}, schemas.PathPattern{"*"}},
 		{"without wildcards", schemas.PathPattern{"A", "B"}, schemas.PathPattern{"A", "B"}},
+		{"purls are decoded", schemas.PathPattern{"pkg:golang/app@*", "*", "pkg:golang/golang.org%2Fx%2Fcrypto@v0.48.0"}, schemas.PathPattern{"pkg:golang/app@*", "*", "pkg:golang/golang.org/x/crypto@v0.48.0"}},
+		{"decoded whitespace stays encoded", schemas.PathPattern{"pkg:generic/my%20lib@1.0.0"}, schemas.PathPattern{"pkg:generic/my%20lib@1.0.0"}},
 	}
 
 	for _, tc := range cases {

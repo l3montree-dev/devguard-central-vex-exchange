@@ -1,7 +1,10 @@
 package normalize
 
 import (
+	"net/url"
 	"slices"
+	"strings"
+	"unicode"
 
 	"github.com/l3montree-dev/devguard-central-vex-exchange/schemas"
 )
@@ -17,7 +20,11 @@ func PathPatternStatement(statement schemas.PathPatternVEXStatement) schemas.Pat
 // [A, *, *, *, B] matches the same paths as [A, *, B]. A leading wildcard is removed, since patterns are
 // matched against the suffix of a path anyway: [*, A] matches the same paths as [A].
 func PathPattern(pattern schemas.PathPattern) schemas.PathPattern {
-	normalized := slices.CompactFunc(slices.Clone(pattern), func(previous, current schemas.PathElement) bool {
+	normalized := make(schemas.PathPattern, len(pattern))
+	for i, element := range pattern {
+		normalized[i] = PathElement(element)
+	}
+	normalized = slices.CompactFunc(normalized, func(previous, current schemas.PathElement) bool {
 		return previous == pathPatternWildcard && current == pathPatternWildcard
 	})
 	// a pattern of only wildcards stays [*], it has to keep at least one element
@@ -25,6 +32,17 @@ func PathPattern(pattern schemas.PathPattern) schemas.PathPattern {
 		return normalized[1:]
 	}
 	return normalized
+}
+
+// PathElement decodes the purl, path elements are compared in their decoded form. Sources write the same purl
+// both ways, e.g. pkg:golang/golang.org%2Fx%2Fnet and pkg:golang/golang.org/x/net. An element that would contain
+// whitespace once decoded stays encoded, path patterns are stored separated by spaces.
+func PathElement(element schemas.PathElement) schemas.PathElement {
+	decoded, err := url.PathUnescape(string(element))
+	if err != nil || strings.ContainsFunc(decoded, unicode.IsSpace) {
+		return element
+	}
+	return schemas.PathElement(decoded)
 }
 
 func CELStatement(statement schemas.CELVEXStatement) (schemas.CELVEXStatement, error) {
