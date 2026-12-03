@@ -31,7 +31,11 @@ func NewRecommendationService(recommendationRepository *repositories.Recommendat
 
 func (service *RecommendationService) UpdateRecommendations() error {
 	return service.recommendationRepository.GetDB(nil).Transaction(func(tx *gorm.DB) error {
-		statements, err := service.vexStatementRepository.GetAll(tx)
+		pathPatternStatements, err := service.vexStatementRepository.GetAllPathPatternStatements(tx)
+		if err != nil {
+			return err
+		}
+		celStatements, err := service.vexStatementRepository.GetAllCELStatements(tx)
 		if err != nil {
 			return err
 		}
@@ -43,33 +47,53 @@ func (service *RecommendationService) UpdateRecommendations() error {
 
 		eligibleInstances := filterEligibleInstances(instances, time.Now())
 
-		// group the statements by the candidate they vote on
-		statementGroups := make(map[string][]models.VEXStatement)
-		for _, statement := range statements {
-			statementGroups[statement.Signature] = append(statementGroups[statement.Signature], statement)
-		}
-
-		var recommendations []models.VEXRecommendation
 		// number of lost votings per instance ID
 		lostVotingsPerInstance := make(map[uuid.UUID]int)
-		for _, statementGroup := range statementGroups {
-			recommendation, groupLoserIDs, ok := vote(statementGroup, eligibleInstances)
-			if !ok {
-				continue
+		pathPatternRecommendations := voteOnCandidates(pathPatternStatements, eligibleInstances, lostVotingsPerInstance, func(winningVote models.PathPatternStatement, confidenceScore float64) models.PathPatternRecommendation {
+			return models.PathPatternRecommendation{
+				Signature:               winningVote.Signature,
+				PathPatternVEXStatement: winningVote.PathPatternVEXStatement,
+				ConfidenceScore:         confidenceScore,
 			}
-			recommendations = append(recommendations, recommendation)
-			for _, instanceID := range groupLoserIDs {
-				lostVotingsPerInstance[instanceID]++
+		})
+		celRecommendations := voteOnCandidates(celStatements, eligibleInstances, lostVotingsPerInstance, func(winningVote models.CELStatement, confidenceScore float64) models.CELRecommendation {
+			return models.CELRecommendation{
+				Signature:       winningVote.Signature,
+				CELVEXStatement: winningVote.CELVEXStatement,
+				ConfidenceScore: confidenceScore,
 			}
-		}
+		})
 
 		// Replace all recommendations in the database with the newly calculated ones
-		if err := service.recommendationRepository.ReplaceAll(tx, recommendations); err != nil {
+		if err := service.recommendationRepository.ReplaceAll(tx, pathPatternRecommendations, celRecommendations); err != nil {
 			return err
 		}
 
 		return service.instanceService.RecalculateDynamicTrustScores(tx, lostVotingsPerInstance)
 	})
+}
+
+// voteOnCandidates groups the statements by the candidate they vote on and turns the winning vote of every
+// candidate into a recommendation. The lost votings are added to lostVotingsPerInstance.
+func voteOnCandidates[Statement models.Voter, Recommendation any](statements []Statement, eligibleInstances map[uuid.UUID]models.Instance, lostVotingsPerInstance map[uuid.UUID]int, recommend func(winningVote Statement, confidenceScore float64) Recommendation) []Recommendation {
+	statementGroups := make(map[uuid.UUID][]Statement)
+	for _, statement := range statements {
+		signature := statement.Vote().Signature
+		statementGroups[signature] = append(statementGroups[signature], statement)
+	}
+
+	var recommendations []Recommendation
+	for _, statementGroup := range statementGroups {
+		winningVote, confidenceScore, groupLoserIDs, ok := vote(statementGroup, eligibleInstances)
+		if !ok {
+			continue
+		}
+		recommendations = append(recommendations, recommend(winningVote, confidenceScore))
+		for _, instanceID := range groupLoserIDs {
+			lostVotingsPerInstance[instanceID]++
+		}
+	}
+	return recommendations
 }
 
 func filterEligibleInstances(instances []models.Instance, now time.Time) map[uuid.UUID]models.Instance {
@@ -83,20 +107,20 @@ func filterEligibleInstances(instances []models.Instance, now time.Time) map[uui
 	return eligible
 }
 
-func vote(statementGroup []models.VEXStatement, eligibleInstances map[uuid.UUID]models.Instance) (models.VEXRecommendation, []uuid.UUID, bool) {
+func vote[Statement models.Voter](statementGroup []Statement, eligibleInstances map[uuid.UUID]models.Instance) (Statement, float64, []uuid.UUID, bool) {
 	// sum up the voting weights per status, counting only eligible instances
 	weightPerStatus := make(map[schemas.Status]float64)
-	var votes []models.VEXStatement
+	var votes []Statement
 	var totalWeight float64
 	// instances without voting weight vote, but do not count towards the minimum number of voters
 	weightedVoters := 0
 	for _, statement := range statementGroup {
-		instance, ok := eligibleInstances[statement.InstanceID]
+		instance, ok := eligibleInstances[statement.Vote().InstanceID]
 		if !ok {
 			continue
 		}
 		votes = append(votes, statement)
-		weightPerStatus[statement.Status()] += instance.VotingWeight()
+		weightPerStatus[statement.Vote().Status] += instance.VotingWeight()
 		totalWeight += instance.VotingWeight()
 		if instance.VotingWeight() > 0 {
 			weightedVoters++
@@ -104,7 +128,8 @@ func vote(statementGroup []models.VEXStatement, eligibleInstances map[uuid.UUID]
 	}
 
 	if weightedVoters < constants.MinimumVotersForRecommendation || totalWeight == 0 {
-		return models.VEXRecommendation{}, []uuid.UUID{}, false
+		var none Statement
+		return none, 0, []uuid.UUID{}, false
 	}
 
 	// determine the strongest and the second strongest status
@@ -123,26 +148,21 @@ func vote(statementGroup []models.VEXStatement, eligibleInstances map[uuid.UUID]
 	runnerUpShare := runnerUpWeight / totalWeight
 	if winnerShare-runnerUpShare < constants.MinimumShareDifferenceForRecommendation {
 		// tie: no recommendation and no trust score changes
-		return models.VEXRecommendation{}, []uuid.UUID{}, false
+		var none Statement
+		return none, 0, []uuid.UUID{}, false
 	}
 
 	var loserInstanceIDs []uuid.UUID
-	var winningVote *models.VEXStatement
+	var winningVote *Statement
 	for _, statement := range votes {
-		if statement.Status() != winner {
-			loserInstanceIDs = append(loserInstanceIDs, statement.InstanceID)
+		if statement.Vote().Status != winner {
+			loserInstanceIDs = append(loserInstanceIDs, statement.Vote().InstanceID)
 		} else if winningVote == nil {
 			winningVote = &statement
 		}
 	}
 
-	return models.VEXRecommendation{
-		Recommendation: schemas.VEXRecommendation{
-			PathPatternStatement: winningVote.PathPatternStatement,
-			CELStatement:         winningVote.CELStatement,
-			ConfidenceScore:      calculateConfidenceScore(winnerWeight, winnerShare),
-		},
-	}, loserInstanceIDs, true
+	return *winningVote, calculateConfidenceScore(winnerWeight, winnerShare), loserInstanceIDs, true
 }
 
 func calculateConfidenceScore(supportingWeight float64, winnerShare float64) float64 {

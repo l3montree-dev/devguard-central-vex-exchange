@@ -27,9 +27,7 @@
   "examples": [
     {
       "path_pattern_statement": {
-        "vulnerability": {
-          "name": "CVE-2026-1001"
-        },
+        "vulnerability": "CVE-2026-1001",
         "path_pattern": ["*", "pkg:npm/example-lib@>=2.0.0,<2.3.1"],
         "status": "affected",
         "action_statement": "Upgrade to 2.3.1 or later.",

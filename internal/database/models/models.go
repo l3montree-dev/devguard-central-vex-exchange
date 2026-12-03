@@ -2,14 +2,12 @@ package models
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/constants"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/utils"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/schemas"
-	"gorm.io/gorm"
 )
 
 type InstanceStatus string
@@ -38,57 +36,113 @@ func (instance Instance) VotingWeight() float64 {
 	return instance.TrustScore * instance.DynamicTrustScore
 }
 
-// VEXStatement is a statement an instance submitted. It is either a path pattern statement or a CEL statement.
-type VEXStatement struct {
+// Vote is what the voting needs of a statement, independent of its kind.
+type Vote struct {
+	InstanceID uuid.UUID
+	Signature  uuid.UUID
+	Status     schemas.Status
+}
+
+// Voter is implemented by every kind of statement, so the voting does not depend on the kind.
+type Voter interface {
+	Vote() Vote
+}
+
+// PathPatternStatement is a path pattern statement an instance submitted.
+type PathPatternStatement struct {
 	ID         uuid.UUID `gorm:"type:uuid;primaryKey"`
 	InstanceID uuid.UUID `gorm:"not null;index"`
 	Instance   Instance  `gorm:"foreignKey:InstanceID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE"`
+	// statements with the same signature vote on the same candidate
+	Signature uuid.UUID `gorm:"type:uuid;not null;index"`
 
-	// statements with the same signature are votes on the same candidate
-	Signature string `gorm:"type:text;not null"`
-
-	PathPatternStatement *schemas.PathPatternVEXStatement `gorm:"type:jsonb;serializer:json"`
-	CELStatement         *schemas.CELVEXStatement         `gorm:"type:jsonb;serializer:json"`
+	schemas.PathPatternVEXStatement
 
 	UpdatedAt time.Time
 }
 
-// Signature identifies the candidate a statement votes on: the vulnerability and path pattern of a path pattern
-// statement, or the normalized expression of a CEL statement. The CEL expression has to be normalized already.
-func Signature(pathPatternStatement *schemas.PathPatternVEXStatement, celStatement *schemas.CELVEXStatement) string {
-	if pathPatternStatement != nil {
-		elements := make([]string, len(pathPatternStatement.PathPattern))
-		for i, element := range pathPatternStatement.PathPattern {
-			elements[i] = string(element)
-		}
-		return utils.HashToUUID(fmt.Sprintf("path_pattern/%s/%s", pathPatternStatement.Vulnerability.Name, strings.Join(elements, ","))).String()
+// NewPathPatternStatement expects a normalized statement, so that equivalent statements get the same signature.
+func NewPathPatternStatement(instanceID uuid.UUID, statement schemas.PathPatternVEXStatement) PathPatternStatement {
+	signature := PathPatternSignature(statement)
+	return PathPatternStatement{
+		ID:                      utils.HashToUUID(fmt.Sprintf("%s/%s", instanceID, signature)),
+		InstanceID:              instanceID,
+		Signature:               signature,
+		PathPatternVEXStatement: statement,
 	}
-	return utils.HashToUUID("cel/" + celStatement.CELExpression).String()
 }
 
-func (statement VEXStatement) Status() schemas.Status {
-	if statement.PathPatternStatement != nil {
-		return statement.PathPatternStatement.Status
-	}
-	return statement.CELStatement.Status
+func PathPatternSignature(statement schemas.PathPatternVEXStatement) uuid.UUID {
+	pathPattern, _ := statement.PathPattern.Value()
+	return utils.HashToUUID(fmt.Sprintf("path_pattern/%s/%s", statement.Vulnerability, pathPattern))
 }
 
-func (statement *VEXStatement) BeforeCreate(tx *gorm.DB) error {
-	statement.Signature = Signature(statement.PathPatternStatement, statement.CELStatement)
-	statement.ID = utils.HashToUUID(fmt.Sprintf("%s/%s", statement.InstanceID, statement.Signature))
-	return nil
+func (statement PathPatternStatement) Vote() Vote {
+	return Vote{InstanceID: statement.InstanceID, Signature: statement.Signature, Status: statement.Status}
 }
 
-// VEXRecommendation is the result of the voting on one candidate.
-type VEXRecommendation struct {
-	ID uuid.UUID `gorm:"type:uuid;primaryKey"`
+// CELStatement is a CEL statement an instance submitted.
+type CELStatement struct {
+	ID         uuid.UUID `gorm:"type:uuid;primaryKey"`
+	InstanceID uuid.UUID `gorm:"not null;index"`
+	Instance   Instance  `gorm:"foreignKey:InstanceID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE"`
+	// statements with the same signature vote on the same candidate
+	Signature uuid.UUID `gorm:"type:uuid;not null;index"`
 
-	Recommendation schemas.VEXRecommendation `gorm:"type:jsonb;serializer:json;not null"`
+	schemas.CELVEXStatement
 
 	UpdatedAt time.Time
 }
 
-func (recommendation *VEXRecommendation) BeforeCreate(tx *gorm.DB) error {
-	recommendation.ID = utils.HashToUUID(Signature(recommendation.Recommendation.PathPatternStatement, recommendation.Recommendation.CELStatement))
-	return nil
+// NewCELStatement expects a normalized statement, so that equivalent statements get the same signature.
+func NewCELStatement(instanceID uuid.UUID, statement schemas.CELVEXStatement) CELStatement {
+	signature := CELSignature(statement)
+	return CELStatement{
+		ID:              utils.HashToUUID(fmt.Sprintf("%s/%s", instanceID, signature)),
+		InstanceID:      instanceID,
+		Signature:       signature,
+		CELVEXStatement: statement,
+	}
+}
+
+func CELSignature(statement schemas.CELVEXStatement) uuid.UUID {
+	return utils.HashToUUID("cel/" + statement.CELExpression)
+}
+
+func (statement CELStatement) Vote() Vote {
+	return Vote{InstanceID: statement.InstanceID, Signature: statement.Signature, Status: statement.Status}
+}
+
+// PathPatternRecommendation is the path pattern statement that won the voting on a candidate.
+type PathPatternRecommendation struct {
+	Signature uuid.UUID `gorm:"type:uuid;primaryKey"`
+
+	schemas.PathPatternVEXStatement
+
+	ConfidenceScore float64 `gorm:"not null"`
+	UpdatedAt       time.Time
+}
+
+func (recommendation PathPatternRecommendation) ToSchema() schemas.VEXRecommendation {
+	return schemas.VEXRecommendation{
+		PathPatternStatement: &recommendation.PathPatternVEXStatement,
+		ConfidenceScore:      recommendation.ConfidenceScore,
+	}
+}
+
+// CELRecommendation is the CEL statement that won the voting on a candidate.
+type CELRecommendation struct {
+	Signature uuid.UUID `gorm:"type:uuid;primaryKey"`
+
+	schemas.CELVEXStatement
+
+	ConfidenceScore float64 `gorm:"not null"`
+	UpdatedAt       time.Time
+}
+
+func (recommendation CELRecommendation) ToSchema() schemas.VEXRecommendation {
+	return schemas.VEXRecommendation{
+		CELStatement:    &recommendation.CELVEXStatement,
+		ConfidenceScore: recommendation.ConfidenceScore,
+	}
 }

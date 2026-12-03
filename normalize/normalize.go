@@ -17,11 +17,17 @@ func PathPatternStatement(statement schemas.PathPatternVEXStatement) schemas.Pat
 }
 
 // PathPattern collapses consecutive wildcards, a wildcard already matches any number of path elements:
-// [A, *, *, *, B] matches the same paths as [A, *, B].
-func PathPattern(pattern []schemas.PathElement) []schemas.PathElement {
-	return slices.CompactFunc(slices.Clone(pattern), func(previous, current schemas.PathElement) bool {
+// [A, *, *, *, B] matches the same paths as [A, *, B]. A leading wildcard is removed, since patterns are
+// matched against the suffix of a path anyway: [*, A] matches the same paths as [A].
+func PathPattern(pattern schemas.PathPattern) schemas.PathPattern {
+	normalized := slices.CompactFunc(slices.Clone(pattern), func(previous, current schemas.PathElement) bool {
 		return previous == pathPatternWildcard && current == pathPatternWildcard
 	})
+	// a pattern of only wildcards stays [*], it has to keep at least one element
+	if len(normalized) > 1 && normalized[0] == pathPatternWildcard {
+		return normalized[1:]
+	}
+	return normalized
 }
 
 // CELStatement sorts the operands of commutative operators, so expressions only differing in their order

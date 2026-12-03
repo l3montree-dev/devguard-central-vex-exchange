@@ -20,15 +20,23 @@ func NewRecommendationController(recommendationRepository *repositories.Recommen
 }
 
 func (controller *RecommendationController) GetAll(ctx echo.Context) error {
-	recommendations, err := controller.recommendationRepository.GetAll(nil)
+	pathPatternRecommendations, err := controller.recommendationRepository.GetAllPathPatternRecommendations(nil)
 	if err != nil {
-		slog.Error("could not load recommendations", "err", err)
+		slog.Error("could not load path pattern recommendations", "err", err)
+		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
+	}
+	celRecommendations, err := controller.recommendationRepository.GetAllCELRecommendations(nil)
+	if err != nil {
+		slog.Error("could not load cel recommendations", "err", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
 
-	response := make([]schemas.VEXRecommendation, 0, len(recommendations))
-	for _, recommendation := range recommendations {
-		response = append(response, recommendation.Recommendation)
+	response := make([]schemas.VEXRecommendation, 0, len(pathPatternRecommendations)+len(celRecommendations))
+	for _, recommendation := range pathPatternRecommendations {
+		response = append(response, recommendation.ToSchema())
+	}
+	for _, recommendation := range celRecommendations {
+		response = append(response, recommendation.ToSchema())
 	}
 	return ctx.JSON(http.StatusOK, response)
 }

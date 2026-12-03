@@ -33,6 +33,6 @@ func (controller *VEXStatementController) Submit(ctx echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
 
-	slog.Info("stored submitted vex statements", "fingerprint", instance.Fingerprint, "submitted", len(submission.PathPatternStatements)+len(submission.CELStatements), "accepted", len(accepted))
+	slog.Info("stored submitted vex statements", "fingerprint", instance.Fingerprint, "submitted", len(submission.PathPatternStatements)+len(submission.CELStatements), "accepted", accepted)
 	return ctx.NoContent(http.StatusNoContent)
 }

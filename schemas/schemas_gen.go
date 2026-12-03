@@ -50,6 +50,13 @@ const JustificationVulnerableCodeNotPresent Justification = "vulnerable_code_not
 // qualifier of the pattern purl has to be present on the matched purl.
 type PathElement string
 
+// The dependency paths the statement applies to, from the root towards the
+// vulnerable component. The pattern is matched against the suffix of a dependency
+// path. "*" matches zero or more path elements. If the first element matches the
+// scanned artifact itself, it is stripped and the rest has to match the whole
+// path.
+type PathPattern []PathElement
+
 // One VEX statement about a vulnerability on the dependency paths matched by a
 // path pattern. It comes either from an upstream dataset (e.g. a vendor's OpenVEX
 // documents) or from a DevGuard instance whose rule has the form vuln.cveId ==
@@ -78,23 +85,14 @@ type PathPatternVEXStatement struct {
 	// Justification corresponds to the JSON schema field "justification".
 	Justification *Justification `json:"justification,omitempty,omitzero" yaml:"justification,omitempty" mapstructure:"justification,omitempty"`
 
-	// The dependency paths the statement applies to, from the root towards the
-	// vulnerable component. The pattern is matched against the suffix of a dependency
-	// path. "*" matches zero or more path elements. If the first element matches the
-	// scanned artifact itself, it is stripped and the rest has to match the whole
-	// path.
-	PathPattern []PathElement `json:"path_pattern" yaml:"path_pattern" mapstructure:"path_pattern"`
+	// PathPattern corresponds to the JSON schema field "path_pattern".
+	PathPattern PathPattern `json:"path_pattern" yaml:"path_pattern" mapstructure:"path_pattern"`
 
 	// Status corresponds to the JSON schema field "status".
 	Status Status `json:"status" yaml:"status" mapstructure:"status"`
 
 	// Vulnerability corresponds to the JSON schema field "vulnerability".
-	Vulnerability PathPatternVEXStatementVulnerability `json:"vulnerability" yaml:"vulnerability" mapstructure:"vulnerability"`
-}
-
-type PathPatternVEXStatementVulnerability struct {
-	// Name corresponds to the JSON schema field "name".
-	Name string `json:"name" yaml:"name" mapstructure:"name"`
+	Vulnerability string `json:"vulnerability" yaml:"vulnerability" mapstructure:"vulnerability"`
 }
 
 type Status string

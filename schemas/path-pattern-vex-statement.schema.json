@@ -8,29 +8,12 @@
   "additionalProperties": false,
   "properties": {
     "vulnerability": {
-      "type": "object",
-      "required": ["name"],
-      "additionalProperties": false,
-      "properties": {
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "examples": ["CVE-2019-11840", "SUSE-2025-1234", "BDSA-2025-0719"]
-        }
-      }
+      "type": "string",
+      "minLength": 1,
+      "examples": ["CVE-2019-11840", "SUSE-2025-1234", "BDSA-2025-0719"]
     },
     "path_pattern": {
-      "description": "The dependency paths the statement applies to, from the root towards the vulnerable component. The pattern is matched against the suffix of a dependency path. \"*\" matches zero or more path elements. If the first element matches the scanned artifact itself, it is stripped and the rest has to match the whole path.",
-      "type": "array",
-      "minItems": 1,
-      "items": {
-        "$ref": "#/$defs/path_element"
-      },
-      "examples": [
-        ["pkg:oci/rancher-agent@>=2.9.0,<2.10.0?repository_url=index.docker.io/rancher/rancher-agent", "*", "pkg:golang/golang.org/x/crypto@<0.17.0"],
-        ["pkg:golang/sigs.k8s.io/krew/site/functions@>=0.4.0", "*"],
-        ["*", "pkg:npm/example-lib@>=2.0.0,<2.3.1"]
-      ]
+      "$ref": "#/$defs/path_pattern"
     },
     "dataset": {
       "description": "The upstream dataset the statement was taken from. Missing for statements of DevGuard instances.",
@@ -78,6 +61,19 @@
     }
   },
   "$defs": {
+    "path_pattern": {
+      "description": "The dependency paths the statement applies to, from the root towards the vulnerable component. The pattern is matched against the suffix of a dependency path. \"*\" matches zero or more path elements. If the first element matches the scanned artifact itself, it is stripped and the rest has to match the whole path.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/path_element"
+      },
+      "examples": [
+        ["pkg:oci/rancher-agent@>=2.9.0,<2.10.0?repository_url=index.docker.io/rancher/rancher-agent", "*", "pkg:golang/golang.org/x/crypto@<0.17.0"],
+        ["pkg:golang/sigs.k8s.io/krew/site/functions@>=0.4.0", "*"],
+        ["*", "pkg:npm/example-lib@>=2.0.0,<2.3.1"]
+      ]
+    },
     "path_element": {
       "description": "Either the wildcard \"*\" or a purl. The version of a purl is required and is a semver constraint like >=1.0.0,<2.0.0 or an exact version like 1.5.0. Every qualifier of the pattern purl has to be present on the matched purl.",
       "type": "string",
@@ -106,9 +102,7 @@
   },
   "examples": [
     {
-      "vulnerability": {
-        "name": "CVE-2019-11840"
-      },
+      "vulnerability": "CVE-2019-11840",
       "path_pattern": ["pkg:golang/sigs.k8s.io/krew/site/functions@>=0.4.0", "*"],
       "dataset": "rancher",
       "status": "not_affected",
@@ -117,9 +111,7 @@
       "import_time": "2026-12-02T13:00:00Z"
     },
     {
-      "vulnerability": {
-        "name": "BDSA-2025-0719"
-      },
+      "vulnerability": "BDSA-2025-0719",
       "path_pattern": [
         "pkg:oci/mirrored-cloud-provider-vsphere-csi-release-driver@>=3.0.0?repository_url=index.docker.io/rancher/mirrored-cloud-provider-vsphere-csi-release-driver",
         "*",
@@ -132,9 +124,7 @@
       "import_time": "2026-12-02T13:00:00Z"
     },
     {
-      "vulnerability": {
-        "name": "CVE-2026-1001"
-      },
+      "vulnerability": "CVE-2026-1001",
       "path_pattern": ["*", "pkg:npm/example-lib@>=2.0.0,<2.3.1"],
       "status": "affected",
       "action_statement": "Upgrade to 2.3.1 or later.",

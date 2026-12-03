@@ -77,15 +77,12 @@ func createInstance(t *testing.T, db *gorm.DB, name string, trustScore float64, 
 	return instance
 }
 
-func createStatement(t *testing.T, db *gorm.DB, instanceID uuid.UUID, expression string, assessment schemas.Status) models.VEXStatement {
+func createStatement(t *testing.T, db *gorm.DB, instanceID uuid.UUID, expression string, assessment schemas.Status) models.CELStatement {
 	t.Helper()
-	statement := models.VEXStatement{
-		InstanceID: instanceID,
-		CELStatement: &schemas.CELVEXStatement{
-			CELExpression: expression,
-			Status:        assessment,
-		},
-	}
+	statement := models.NewCELStatement(instanceID, schemas.CELVEXStatement{
+		CELExpression: expression,
+		Status:        assessment,
+	})
 	require.NoError(t, db.Create(&statement).Error)
 	return statement
 }
@@ -105,11 +102,17 @@ func createVoters(t *testing.T, db *gorm.DB, n int, prefix, expression string, a
 
 func getRecommendations(t *testing.T, db *gorm.DB) []schemas.VEXRecommendation {
 	t.Helper()
-	var stored []models.VEXRecommendation
-	require.NoError(t, db.Find(&stored).Error)
-	recommendations := make([]schemas.VEXRecommendation, 0, len(stored))
-	for _, recommendation := range stored {
-		recommendations = append(recommendations, recommendation.Recommendation)
+	var pathPatternRecommendations []models.PathPatternRecommendation
+	require.NoError(t, db.Find(&pathPatternRecommendations).Error)
+	var celRecommendations []models.CELRecommendation
+	require.NoError(t, db.Find(&celRecommendations).Error)
+
+	var recommendations []schemas.VEXRecommendation
+	for _, recommendation := range pathPatternRecommendations {
+		recommendations = append(recommendations, recommendation.ToSchema())
+	}
+	for _, recommendation := range celRecommendations {
+		recommendations = append(recommendations, recommendation.ToSchema())
 	}
 	return recommendations
 }
@@ -157,10 +160,12 @@ func TestUpdateRecommendations_TakesStatementFromWinningVote(t *testing.T) {
 
 	// the losing vote is created first, so it would be the first vote of the group
 	loser := createInstance(t, db, "loser", 0.8, oldInstance())
-	require.NoError(t, db.Create(&models.VEXStatement{InstanceID: loser.ID, CELStatement: &schemas.CELVEXStatement{CELExpression: expression, Status: testAssessmentSecondary, ActionStatement: new("loser action")}}).Error)
+	losingVote := models.NewCELStatement(loser.ID, schemas.CELVEXStatement{CELExpression: expression, Status: testAssessmentSecondary, ActionStatement: new("loser action")})
+	require.NoError(t, db.Create(&losingVote).Error)
 	for i := range 4 {
 		winner := createInstance(t, db, fmt.Sprintf("winner-%d", i), 0.8, oldInstance())
-		require.NoError(t, db.Create(&models.VEXStatement{InstanceID: winner.ID, CELStatement: &schemas.CELVEXStatement{CELExpression: expression, Status: testAssessmentPrimary, ImpactStatement: new("winner impact"), Justification: new(schemas.JustificationVulnerableCodeNotPresent)}}).Error)
+		winningVote := models.NewCELStatement(winner.ID, schemas.CELVEXStatement{CELExpression: expression, Status: testAssessmentPrimary, ImpactStatement: new("winner impact"), Justification: new(schemas.JustificationVulnerableCodeNotPresent)})
+		require.NoError(t, db.Create(&winningVote).Error)
 	}
 
 	require.NoError(t, service.UpdateRecommendations())
@@ -234,23 +239,25 @@ func TestUpdateRecommendations_QuantityVsQuality(t *testing.T) {
 
 func TestUpdateRecommendations_GroupsPathPatternStatementsByVulnerabilityAndPattern(t *testing.T) {
 	service, db := setupRecommendationService(t)
-	pattern := []schemas.PathElement{"*", "pkg:npm/example-lib@>=2.0.0,<2.3.1"}
+	pattern := schemas.PathPattern{"pkg:oci/example-image@>=1.0.0", "*", "pkg:npm/example-lib@>=2.0.0,<2.3.1"}
 
 	for i := range 3 {
 		instance := createInstance(t, db, fmt.Sprintf("voter-%d", i), 0.5, oldInstance())
-		require.NoError(t, db.Create(&models.VEXStatement{InstanceID: instance.ID, PathPatternStatement: &schemas.PathPatternVEXStatement{
-			Vulnerability: schemas.PathPatternVEXStatementVulnerability{Name: "CVE-2025-0002"},
+		statement := models.NewPathPatternStatement(instance.ID, schemas.PathPatternVEXStatement{
+			Vulnerability: "CVE-2025-0002",
 			PathPattern:   pattern,
 			Status:        testAssessmentPrimary,
-		}}).Error)
+		})
+		require.NoError(t, db.Create(&statement).Error)
 	}
 	// a different pattern is a different candidate without enough voters
 	other := createInstance(t, db, "other-pattern", 0.5, oldInstance())
-	require.NoError(t, db.Create(&models.VEXStatement{InstanceID: other.ID, PathPatternStatement: &schemas.PathPatternVEXStatement{
-		Vulnerability: schemas.PathPatternVEXStatementVulnerability{Name: "CVE-2025-0002"},
-		PathPattern:   []schemas.PathElement{"pkg:npm/example-lib@>=2.0.0,<2.3.1"},
+	otherStatement := models.NewPathPatternStatement(other.ID, schemas.PathPatternVEXStatement{
+		Vulnerability: "CVE-2025-0002",
+		PathPattern:   schemas.PathPattern{"pkg:npm/example-lib@>=2.0.0,<2.3.1"},
 		Status:        testAssessmentSecondary,
-	}}).Error)
+	})
+	require.NoError(t, db.Create(&otherStatement).Error)
 
 	require.NoError(t, service.UpdateRecommendations())
 
@@ -264,10 +271,11 @@ func TestUpdateRecommendations_GroupsPathPatternStatementsByVulnerabilityAndPatt
 
 func TestUpdateRecommendations_ReplacesPreviousRecommendations(t *testing.T) {
 	service, db := setupRecommendationService(t)
-	stale := models.VEXRecommendation{Recommendation: schemas.VEXRecommendation{
-		CELStatement:    &schemas.CELVEXStatement{CELExpression: testExpression("CVE-stale"), Status: testAssessmentPrimary},
+	stale := models.CELRecommendation{
+		Signature:       uuid.New(),
+		CELVEXStatement: schemas.CELVEXStatement{CELExpression: testExpression("CVE-stale"), Status: testAssessmentPrimary},
 		ConfidenceScore: 0.5,
-	}}
+	}
 	require.NoError(t, db.Create(&stale).Error)
 
 	expression := testExpression("CVE-2025-0003")
@@ -341,7 +349,7 @@ func TestUpdateRecommendations_DynamicTrustScoreIsRecalculatedFromOne(t *testing
 	})
 
 	t.Run("instance recovers once it votes with the majority", func(t *testing.T) {
-		require.NoError(t, db.Where("instance_id = ?", loserID).Delete(&models.VEXStatement{}).Error)
+		require.NoError(t, db.Where("instance_id = ?", loserID).Delete(&models.CELStatement{}).Error)
 		createStatement(t, db, loserID, expression, testAssessmentPrimary)
 
 		require.NoError(t, service.UpdateRecommendations())
