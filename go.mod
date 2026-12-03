@@ -5,7 +5,7 @@ go 1.27.1
 require (
 	github.com/google/uuid v1.6.0
 	github.com/joho/godotenv v1.5.1
-	// TODO: pseudo-version from branch add-vex-server-intefgration 
+	// TODO: pseudo-version from branch add-vex-server-intefgration
 	// Replace with a released tag once the branch is merged
 	github.com/l3montree-dev/devguard v1.17.3-0.20261103154003-68b58b8a7ba2
 	github.com/labstack/echo/v4 v4.16.2
@@ -83,6 +83,7 @@ require (
 	github.com/opencontainers/image-spec v1.1.1 // indirect
 	github.com/package-url/packageurl-go v0.1.7 // indirect
 	github.com/power-devops/perfstat v0.0.0-20260916203055-22a1a467d9f0 // indirect
+	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect
 	github.com/shirou/gopsutil/v4 v4.26.9 // indirect
 	github.com/sirupsen/logrus v1.10.2 // indirect
 	github.com/tklauser/go-sysconf v0.4.0 // indirect

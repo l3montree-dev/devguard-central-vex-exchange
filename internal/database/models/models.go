@@ -2,11 +2,13 @@ package models
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/constants"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/utils"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/schemas"
 	"gorm.io/gorm"
 )
 
@@ -32,23 +34,6 @@ const (
 	InstanceStatusBlocked  InstanceStatus = "blocked"
 )
 
-type MechanicalJustificationType string
-
-const (
-	ComponentNotPresent                         MechanicalJustificationType = "component_not_present"
-	VulnerableCodeNotPresent                    MechanicalJustificationType = "vulnerable_code_not_present"
-	VulnerableCodeNotInExecutePath              MechanicalJustificationType = "vulnerable_code_not_in_execute_path"
-	VulnerableCodeCannotBeControlledByAdversary MechanicalJustificationType = "vulnerable_code_cannot_be_controlled_by_adversary"
-	InlineMitigationsAlreadyExist               MechanicalJustificationType = "inline_mitigations_already_exist"
-)
-
-type VulnEventType string
-
-const (
-	EventTypeAccepted      VulnEventType = "accepted"
-	EventTypeFalsePositive VulnEventType = "falsePositive"
-)
-
 type Instance struct {
 	ID                uuid.UUID `gorm:"primarykey;type:uuid;default:gen_random_uuid()"`
 	CreatedAt         time.Time
@@ -67,61 +52,57 @@ func (instance Instance) VotingWeight() float64 {
 	return instance.TrustScore * instance.DynamicTrustScore
 }
 
-type VEXRule struct {
+// VEXStatement is a statement an instance submitted. It is either a path pattern statement or a CEL statement.
+type VEXStatement struct {
 	ID         uuid.UUID `gorm:"type:uuid;primaryKey"`
 	InstanceID uuid.UUID `gorm:"not null;index"`
 	Instance   Instance  `gorm:"foreignKey:InstanceID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE"`
 
-	VexRuleSignature string `gorm:"type:text;not null"`
+	// statements with the same signature are votes on the same candidate
+	Signature string `gorm:"type:text;not null"`
 
-	CVEScope      *string `gorm:"type:text"`
-	CELExpression string  `gorm:"type:text;not null"`
-
-	Title                   string                      `gorm:"type:text"`
-	Justification           string                      `gorm:"type:text"`
-	MechanicalJustification MechanicalJustificationType `json:"mechanicalJustification" gorm:"type:text;"`
-	EventType               VulnEventType               `json:"eventType" gorm:"type:text;not null;"`
+	PathPatternStatement *schemas.PathPatternVEXStatement `gorm:"type:jsonb;serializer:json"`
+	CELStatement         *schemas.CELVEXStatement         `gorm:"type:jsonb;serializer:json"`
 
 	UpdatedAt time.Time
 }
 
-// the CVE scope is not part of the hashes: it is derived from the normalized CEL expression,
-// so the expression alone identifies the condition of a rule
-func (vexRule *VEXRule) CalculateHash() uuid.UUID {
-	return utils.HashToUUID(fmt.Sprintf("%s/%s", vexRule.InstanceID, vexRule.CELExpression))
+// Signature identifies the candidate a statement votes on: the vulnerability and path pattern of a path pattern
+// statement, or the normalized expression of a CEL statement. The CEL expression has to be normalized already.
+func Signature(pathPatternStatement *schemas.PathPatternVEXStatement, celStatement *schemas.CELVEXStatement) string {
+	if pathPatternStatement != nil {
+		elements := make([]string, len(pathPatternStatement.PathPattern))
+		for i, element := range pathPatternStatement.PathPattern {
+			elements[i] = string(element)
+		}
+		return utils.HashToUUID(fmt.Sprintf("path_pattern/%s/%s", pathPatternStatement.Vulnerability.Name, strings.Join(elements, ","))).String()
+	}
+	return utils.HashToUUID("cel/" + celStatement.CELExpression).String()
 }
 
-func (vexRule *VEXRule) GenerateSignature() string {
-	return utils.HashToUUID(vexRule.CELExpression).String()
+func (statement VEXStatement) Status() schemas.Status {
+	if statement.PathPatternStatement != nil {
+		return statement.PathPatternStatement.Status
+	}
+	return statement.CELStatement.Status
 }
 
-func (vexRule *VEXRule) BeforeCreate(tx *gorm.DB) error {
-	vexRule.ID = vexRule.CalculateHash()
-	vexRule.VexRuleSignature = vexRule.GenerateSignature()
+func (statement *VEXStatement) BeforeCreate(tx *gorm.DB) error {
+	statement.Signature = Signature(statement.PathPatternStatement, statement.CELStatement)
+	statement.ID = utils.HashToUUID(fmt.Sprintf("%s/%s", statement.InstanceID, statement.Signature))
 	return nil
 }
 
-type Recommendation struct {
+// VEXRecommendation is the result of the voting on one candidate.
+type VEXRecommendation struct {
 	ID uuid.UUID `gorm:"type:uuid;primaryKey"`
 
-	CVEScope      *string `gorm:"type:text"`
-	CELExpression string  `gorm:"type:text;not null"`
-
-	Title                   string                      `gorm:"type:text"`
-	Justification           string                      `gorm:"type:text"`
-	MechanicalJustification MechanicalJustificationType `json:"mechanicalJustification" gorm:"type:text;"`
-	EventType               VulnEventType               `json:"eventType" gorm:"type:text;not null;"`
-
-	ConfidenceScore float64 `gorm:"not null"`
+	Recommendation schemas.VEXRecommendation `gorm:"type:jsonb;serializer:json;not null"`
 
 	UpdatedAt time.Time
 }
 
-func (recommendation *Recommendation) CalculateHash() uuid.UUID {
-	return utils.HashToUUID(recommendation.CELExpression)
-}
-
-func (recommendation *Recommendation) BeforeCreate(tx *gorm.DB) error {
-	recommendation.ID = recommendation.CalculateHash()
+func (recommendation *VEXRecommendation) BeforeCreate(tx *gorm.DB) error {
+	recommendation.ID = utils.HashToUUID(Signature(recommendation.Recommendation.PathPatternStatement, recommendation.Recommendation.CELStatement))
 	return nil
 }

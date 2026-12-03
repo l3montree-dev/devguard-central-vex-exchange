@@ -23,20 +23,21 @@ import (
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/repositories"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/instances"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/schemas"
 	"gorm.io/gorm"
 )
 
 type RecommendationService struct {
 	recommendationRepository *repositories.RecommendationRepository
-	vexRuleRepository        *repositories.VEXRuleRepository
+	vexStatementRepository   *repositories.VEXStatementRepository
 	instanceRepository       *repositories.InstanceRepository
 	instanceService          *instances.InstanceService
 }
 
-func NewRecommendationService(recommendationRepository *repositories.RecommendationRepository, vexRuleRepository *repositories.VEXRuleRepository, instanceRepository *repositories.InstanceRepository, instanceService *instances.InstanceService) *RecommendationService {
+func NewRecommendationService(recommendationRepository *repositories.RecommendationRepository, vexStatementRepository *repositories.VEXStatementRepository, instanceRepository *repositories.InstanceRepository, instanceService *instances.InstanceService) *RecommendationService {
 	return &RecommendationService{
 		recommendationRepository: recommendationRepository,
-		vexRuleRepository:        vexRuleRepository,
+		vexStatementRepository:   vexStatementRepository,
 		instanceRepository:       instanceRepository,
 		instanceService:          instanceService,
 	}
@@ -44,7 +45,7 @@ func NewRecommendationService(recommendationRepository *repositories.Recommendat
 
 func (service *RecommendationService) UpdateRecommendations() error {
 	return service.recommendationRepository.GetDB(nil).Transaction(func(tx *gorm.DB) error {
-		vexRules, err := service.vexRuleRepository.GetAll(tx)
+		statements, err := service.vexStatementRepository.GetAll(tx)
 		if err != nil {
 			return err
 		}
@@ -56,17 +57,17 @@ func (service *RecommendationService) UpdateRecommendations() error {
 
 		eligibleInstances := filterEligibleInstances(instances, time.Now())
 
-		// group VEX rules by normalized CEL expression
-		vexRuleGroups := make(map[string][]models.VEXRule)
-		for _, vexRule := range vexRules {
-			vexRuleGroups[vexRule.VexRuleSignature] = append(vexRuleGroups[vexRule.VexRuleSignature], vexRule)
+		// group the statements by the candidate they vote on
+		statementGroups := make(map[string][]models.VEXStatement)
+		for _, statement := range statements {
+			statementGroups[statement.Signature] = append(statementGroups[statement.Signature], statement)
 		}
 
-		var recommendations []models.Recommendation
+		var recommendations []models.VEXRecommendation
 		// number of lost votings per instance ID
 		lostVotingsPerInstance := make(map[uuid.UUID]int)
-		for _, vexRuleGroup := range vexRuleGroups {
-			recommendation, groupLoserIDs, ok := vote(vexRuleGroup, eligibleInstances)
+		for _, statementGroup := range statementGroups {
+			recommendation, groupLoserIDs, ok := vote(statementGroup, eligibleInstances)
 			if !ok {
 				continue
 			}
@@ -96,20 +97,20 @@ func filterEligibleInstances(instances []models.Instance, now time.Time) map[uui
 	return eligible
 }
 
-func vote(vexRuleGroup []models.VEXRule, eligibleInstances map[uuid.UUID]models.Instance) (models.Recommendation, []uuid.UUID, bool) {
-	// sum up the voting weights per assessment, counting only eligible instances
-	weightPerAssessment := make(map[models.VulnEventType]float64)
-	var votes []models.VEXRule
+func vote(statementGroup []models.VEXStatement, eligibleInstances map[uuid.UUID]models.Instance) (models.VEXRecommendation, []uuid.UUID, bool) {
+	// sum up the voting weights per status, counting only eligible instances
+	weightPerStatus := make(map[schemas.Status]float64)
+	var votes []models.VEXStatement
 	var totalWeight float64
 	// instances without voting weight vote, but do not count towards the minimum number of voters
 	weightedVoters := 0
-	for _, vexRule := range vexRuleGroup {
-		instance, ok := eligibleInstances[vexRule.InstanceID]
+	for _, statement := range statementGroup {
+		instance, ok := eligibleInstances[statement.InstanceID]
 		if !ok {
 			continue
 		}
-		votes = append(votes, vexRule)
-		weightPerAssessment[vexRule.EventType] += instance.VotingWeight()
+		votes = append(votes, statement)
+		weightPerStatus[statement.Status()] += instance.VotingWeight()
 		totalWeight += instance.VotingWeight()
 		if instance.VotingWeight() > 0 {
 			weightedVoters++
@@ -117,16 +118,16 @@ func vote(vexRuleGroup []models.VEXRule, eligibleInstances map[uuid.UUID]models.
 	}
 
 	if weightedVoters < constants.MinimumVotersForRecommendation || totalWeight == 0 {
-		return models.Recommendation{}, []uuid.UUID{}, false
+		return models.VEXRecommendation{}, []uuid.UUID{}, false
 	}
 
-	// determine the strongest and the second strongest assessment
-	var winner models.VulnEventType
+	// determine the strongest and the second strongest status
+	var winner schemas.Status
 	var winnerWeight, runnerUpWeight float64
-	for assessment, weight := range weightPerAssessment {
+	for status, weight := range weightPerStatus {
 		if weight > winnerWeight {
 			runnerUpWeight = winnerWeight
-			winner, winnerWeight = assessment, weight
+			winner, winnerWeight = status, weight
 		} else if weight > runnerUpWeight {
 			runnerUpWeight = weight
 		}
@@ -136,27 +137,25 @@ func vote(vexRuleGroup []models.VEXRule, eligibleInstances map[uuid.UUID]models.
 	runnerUpShare := runnerUpWeight / totalWeight
 	if winnerShare-runnerUpShare < constants.MinimumShareDifferenceForRecommendation {
 		// tie: no recommendation and no trust score changes
-		return models.Recommendation{}, []uuid.UUID{}, false
+		return models.VEXRecommendation{}, []uuid.UUID{}, false
 	}
 
 	var loserInstanceIDs []uuid.UUID
-	var winningVote models.VEXRule
-	for _, vexRule := range votes {
-		if vexRule.EventType != winner {
-			loserInstanceIDs = append(loserInstanceIDs, vexRule.InstanceID)
-		} else if winningVote.EventType == "" {
-			winningVote = vexRule
+	var winningVote *models.VEXStatement
+	for _, statement := range votes {
+		if statement.Status() != winner {
+			loserInstanceIDs = append(loserInstanceIDs, statement.InstanceID)
+		} else if winningVote == nil {
+			winningVote = &statement
 		}
 	}
 
-	return models.Recommendation{
-		CVEScope:                winningVote.CVEScope,
-		CELExpression:           winningVote.CELExpression,
-		EventType:               winner,
-		Title:                   winningVote.Title,
-		Justification:           winningVote.Justification,
-		MechanicalJustification: winningVote.MechanicalJustification,
-		ConfidenceScore:         calculateConfidenceScore(winnerWeight, winnerShare),
+	return models.VEXRecommendation{
+		Recommendation: schemas.VEXRecommendation{
+			PathPatternStatement: winningVote.PathPatternStatement,
+			CELStatement:         winningVote.CELStatement,
+			ConfidenceScore:      calculateConfidenceScore(winnerWeight, winnerShare),
+		},
 	}, loserInstanceIDs, true
 }
 

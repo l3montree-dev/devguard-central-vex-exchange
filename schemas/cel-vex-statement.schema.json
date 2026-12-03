@@ -4,7 +4,7 @@
   "title": "CEL VEX statement",
   "description": "One VEX statement whose condition is a DevGuard CEL expression. It only comes from DevGuard instances. A rule of the form vuln.cveId == \"<id>\" && matchesPattern(vuln, [...]) is a path pattern VEX statement instead. Every other rule ends up here, e.g. rules without a single vulnerability, without matchesPattern, or with further conditions.\n\nThe expression is evaluated against a variable vuln (cveId, vulnerabilityPath, artifactPurls, ...) in the DevGuard VEX CEL environment, which provides matchesPattern(vuln, [...]). CEL VEX statements are not pinned to a dependency tree and can only be recommendations.",
   "type": "object",
-  "required": ["cel_expression", "instance", "status", "import_time"],
+  "required": ["cel_expression", "status", "import_time"],
   "additionalProperties": false,
   "properties": {
     "cel_expression": {
@@ -16,11 +16,6 @@
         "vuln.cveId in [\"CVE-2026-1001\", \"CVE-2026-1002\"] && matchesPattern(vuln, [\"*\", \"pkg:npm/example-lib\"])",
         "matchesPattern(vuln, [\"*\", \"pkg:golang/golang.org/x/crypto@<0.17.0\"]) && vuln.cveId.startsWith(\"GO-\")"
       ]
-    },
-    "instance": {
-      "description": "The DevGuard instance that submitted the statement.",
-      "type": "string",
-      "format": "uuid"
     },
     "status": {
       "$ref": "path-pattern-vex-statement.schema.json#/$defs/status"
@@ -64,7 +59,6 @@
   "examples": [
     {
       "cel_expression": "vuln.cveId in [\"CVE-2026-1001\", \"CVE-2026-1002\"] && matchesPattern(vuln, [\"*\", \"pkg:npm/example-lib\"])",
-      "instance": "6f1c2a8e-3b4d-4e5f-9a0b-1c2d3e4f5a6b",
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
       "impact_statement": "The vulnerable parser is only used by the CLI, which is not shipped.",

@@ -24,7 +24,7 @@ const (
 	ApprovedVotingWeightFactor = 100
 )
 
-// VEX rules
+// VEX statements
 const DominanceThreshold = 0.8
 
 // recommendations
@@ -35,5 +35,5 @@ const (
 	ConfidenceScorePerTrustUnit             = 0.1 // 10 %
 	TrustScoreDecreasePerLostVoting         = 0.01
 	RecommendationDaemonInterval            = 24 * time.Hour
-	VEXRuleExpirationDuration               = 3 * 24 * time.Hour
+	VEXStatementExpirationDuration          = 3 * 24 * time.Hour
 )

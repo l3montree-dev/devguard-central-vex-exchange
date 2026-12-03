@@ -26,6 +26,7 @@ import (
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/repositories"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/instances"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/testutils"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/schemas"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -34,10 +35,14 @@ import (
 // --- Test constants and helpers ---
 
 const (
-	// the event type is the assessment the instances vote on
-	testAssessmentPrimary   = models.EventTypeFalsePositive
-	testAssessmentSecondary = models.EventTypeAccepted
+	// the status is the assessment the instances vote on
+	testAssessmentPrimary   = schemas.StatusNotAffected
+	testAssessmentSecondary = schemas.StatusAffected
 )
+
+func ptr[T any](value T) *T {
+	return &value
+}
 
 func oldInstance() time.Time {
 	return time.Now().Add(-365 * 24 * time.Hour)
@@ -69,13 +74,13 @@ func setupRecommendationService(t *testing.T) (*RecommendationService, *gorm.DB)
 	db := testDB
 	require.NoError(t, testutils.TruncateAllTables(db))
 
-	// the instance table has to exist before the vex rules table because of the foreign key
+	// the instance table has to exist before the vex statements table because of the foreign key
 	instanceRepository := repositories.NewInstanceRepository(db)
-	vexRuleRepository := repositories.NewVEXRuleRepository(db)
+	vexStatementRepository := repositories.NewVEXStatementRepository(db)
 	recommendationRepository := repositories.NewRecommendationRepository(db)
 	instanceService := instances.NewInstanceService(instanceRepository)
 
-	return NewRecommendationService(recommendationRepository, vexRuleRepository, instanceRepository, instanceService), db
+	return NewRecommendationService(recommendationRepository, vexStatementRepository, instanceRepository, instanceService), db
 }
 
 func createInstance(t *testing.T, db *gorm.DB, name string, trustScore float64, createdAt time.Time) models.Instance {
@@ -90,45 +95,50 @@ func createInstance(t *testing.T, db *gorm.DB, name string, trustScore float64, 
 	return instance
 }
 
-func createVexRule(t *testing.T, db *gorm.DB, instanceID uuid.UUID, cveScope *string, expression string, assessment models.VulnEventType) models.VEXRule {
+func createStatement(t *testing.T, db *gorm.DB, instanceID uuid.UUID, expression string, assessment schemas.Status) models.VEXStatement {
 	t.Helper()
-	rule := models.VEXRule{
-		InstanceID:    instanceID,
-		CVEScope:      cveScope,
-		CELExpression: expression,
-		EventType:     assessment,
+	statement := models.VEXStatement{
+		InstanceID: instanceID,
+		CELStatement: &schemas.CELVEXStatement{
+			CELExpression: expression,
+			Status:        assessment,
+		},
 	}
-	require.NoError(t, db.Create(&rule).Error)
-	return rule
+	require.NoError(t, db.Create(&statement).Error)
+	return statement
 }
 
-// createVoters creates n distinct instances that each submitted one rule
+// createVoters creates n distinct instances that each submitted one statement
 // with the given assessment for the candidate identified by expression.
-func createVoters(t *testing.T, db *gorm.DB, n int, prefix, expression string, assessment models.VulnEventType, trustScore float64, createdAt time.Time) []models.Instance {
+func createVoters(t *testing.T, db *gorm.DB, n int, prefix, expression string, assessment schemas.Status, trustScore float64, createdAt time.Time) []models.Instance {
 	t.Helper()
 	var voters []models.Instance
 	for i := range n {
 		instance := createInstance(t, db, fmt.Sprintf("%s-%d", prefix, i), trustScore, createdAt)
-		createVexRule(t, db, instance.ID, nil, expression, assessment)
+		createStatement(t, db, instance.ID, expression, assessment)
 		voters = append(voters, instance)
 	}
 	return voters
 }
 
-func getRecommendations(t *testing.T, db *gorm.DB) []models.Recommendation {
+func getRecommendations(t *testing.T, db *gorm.DB) []schemas.VEXRecommendation {
 	t.Helper()
-	var recommendations []models.Recommendation
-	require.NoError(t, db.Find(&recommendations).Error)
+	var stored []models.VEXRecommendation
+	require.NoError(t, db.Find(&stored).Error)
+	recommendations := make([]schemas.VEXRecommendation, 0, len(stored))
+	for _, recommendation := range stored {
+		recommendations = append(recommendations, recommendation.Recommendation)
+	}
 	return recommendations
 }
 
-func findRecommendation(recommendations []models.Recommendation, expression string) (models.Recommendation, bool) {
+func findRecommendation(recommendations []schemas.VEXRecommendation, expression string) (schemas.VEXRecommendation, bool) {
 	for _, recommendation := range recommendations {
-		if recommendation.CELExpression == expression {
+		if recommendation.CELStatement != nil && recommendation.CELStatement.CELExpression == expression {
 			return recommendation, true
 		}
 	}
-	return models.Recommendation{}, false
+	return schemas.VEXRecommendation{}, false
 }
 
 func getInstance(t *testing.T, db *gorm.DB, instanceID uuid.UUID) models.Instance {
@@ -154,31 +164,33 @@ func TestUpdateRecommendations_UniformVote(t *testing.T) {
 
 	recommendations := getRecommendations(t, db)
 	require.Len(t, recommendations, 1)
-	assert.Equal(t, expression, recommendations[0].CELExpression)
-	assert.Nil(t, recommendations[0].CVEScope)
-	assert.Equal(t, testAssessmentPrimary, recommendations[0].EventType)
+	require.NotNil(t, recommendations[0].CELStatement)
+	assert.Equal(t, expression, recommendations[0].CELStatement.CELExpression)
+	assert.Equal(t, testAssessmentPrimary, recommendations[0].CELStatement.Status)
 }
 
-func TestUpdateRecommendations_TakesTitleFromWinningVote(t *testing.T) {
+func TestUpdateRecommendations_TakesStatementFromWinningVote(t *testing.T) {
 	service, db := setupRecommendationService(t)
 	expression := testExpression("CVE-2025-0001")
 
 	// the losing vote is created first, so it would be the first vote of the group
 	loser := createInstance(t, db, "loser", 0.8, oldInstance())
-	require.NoError(t, db.Create(&models.VEXRule{InstanceID: loser.ID, CELExpression: expression, EventType: testAssessmentSecondary, Title: "loser title", Justification: "loser justification"}).Error)
+	require.NoError(t, db.Create(&models.VEXStatement{InstanceID: loser.ID, CELStatement: &schemas.CELVEXStatement{CELExpression: expression, Status: testAssessmentSecondary, ActionStatement: ptr("loser action")}}).Error)
 	for i := range 4 {
 		winner := createInstance(t, db, fmt.Sprintf("winner-%d", i), 0.8, oldInstance())
-		require.NoError(t, db.Create(&models.VEXRule{InstanceID: winner.ID, CELExpression: expression, EventType: testAssessmentPrimary, Title: "winner title", Justification: "winner justification", MechanicalJustification: models.VulnerableCodeNotPresent}).Error)
+		require.NoError(t, db.Create(&models.VEXStatement{InstanceID: winner.ID, CELStatement: &schemas.CELVEXStatement{CELExpression: expression, Status: testAssessmentPrimary, ImpactStatement: ptr("winner impact"), Justification: ptr(schemas.JustificationVulnerableCodeNotPresent)}}).Error)
 	}
 
 	require.NoError(t, service.UpdateRecommendations())
 
 	recommendations := getRecommendations(t, db)
 	require.Len(t, recommendations, 1)
-	assert.Equal(t, testAssessmentPrimary, recommendations[0].EventType)
-	assert.Equal(t, "winner title", recommendations[0].Title)
-	assert.Equal(t, "winner justification", recommendations[0].Justification)
-	assert.Equal(t, models.VulnerableCodeNotPresent, recommendations[0].MechanicalJustification)
+	statement := recommendations[0].CELStatement
+	require.NotNil(t, statement)
+	assert.Equal(t, testAssessmentPrimary, statement.Status)
+	assert.Equal(t, ptr("winner impact"), statement.ImpactStatement)
+	assert.Equal(t, ptr(schemas.JustificationVulnerableCodeNotPresent), statement.Justification)
+	assert.Nil(t, statement.ActionStatement)
 }
 
 func TestUpdateRecommendations_HigherTrustscoreWins(t *testing.T) {
@@ -205,7 +217,7 @@ func TestUpdateRecommendations_HigherTrustscoreWins(t *testing.T) {
 
 			recommendation, ok := findRecommendation(getRecommendations(t, db), expression)
 			require.True(t, ok)
-			assert.Equal(t, testAssessmentPrimary, recommendation.EventType, "higher trust score votes should win")
+			assert.Equal(t, testAssessmentPrimary, recommendation.CELStatement.Status, "higher trust score votes should win")
 		})
 	}
 }
@@ -222,7 +234,7 @@ func TestUpdateRecommendations_QuantityVsQuality(t *testing.T) {
 
 		recommendation, ok := findRecommendation(getRecommendations(t, db), expression)
 		require.True(t, ok)
-		assert.Equal(t, testAssessmentPrimary, recommendation.EventType)
+		assert.Equal(t, testAssessmentPrimary, recommendation.CELStatement.Status)
 	})
 
 	t.Run("many moderate-trust voters beat few high-trust voters", func(t *testing.T) {
@@ -234,39 +246,47 @@ func TestUpdateRecommendations_QuantityVsQuality(t *testing.T) {
 
 		recommendation, ok := findRecommendation(getRecommendations(t, db), expression)
 		require.True(t, ok)
-		assert.Equal(t, testAssessmentSecondary, recommendation.EventType)
+		assert.Equal(t, testAssessmentSecondary, recommendation.CELStatement.Status)
 	})
 }
 
-func TestUpdateRecommendations_GroupsByExpressionOnly(t *testing.T) {
+func TestUpdateRecommendations_GroupsPathPatternStatementsByVulnerabilityAndPattern(t *testing.T) {
 	service, db := setupRecommendationService(t)
-	expression := testExpression("CVE-2025-0002")
-	cveScope := "CVE-2025-0002"
+	pattern := []schemas.PathElement{"*", "pkg:npm/example-lib@>=2.0.0,<2.3.1"}
 
-	// the same expression is one candidate, even if it was stored with and without scope
+	// the aliases do not identify the candidate, so the three votes are one candidate
 	for i := range 3 {
 		instance := createInstance(t, db, fmt.Sprintf("voter-%d", i), 0.5, oldInstance())
-		var scope *string
-		if i%2 == 0 {
-			scope = &cveScope
-		}
-		createVexRule(t, db, instance.ID, scope, expression, testAssessmentPrimary)
+		require.NoError(t, db.Create(&models.VEXStatement{InstanceID: instance.ID, PathPatternStatement: &schemas.PathPatternVEXStatement{
+			Vulnerability: schemas.PathPatternVEXStatementVulnerability{Name: "CVE-2025-0002", Aliases: []string{fmt.Sprintf("GHSA-%d", i)}},
+			PathPattern:   pattern,
+			Status:        testAssessmentPrimary,
+		}}).Error)
 	}
+	// a different pattern is a different candidate without enough voters
+	other := createInstance(t, db, "other-pattern", 0.5, oldInstance())
+	require.NoError(t, db.Create(&models.VEXStatement{InstanceID: other.ID, PathPatternStatement: &schemas.PathPatternVEXStatement{
+		Vulnerability: schemas.PathPatternVEXStatementVulnerability{Name: "CVE-2025-0002"},
+		PathPattern:   []schemas.PathElement{"pkg:npm/example-lib@>=2.0.0,<2.3.1"},
+		Status:        testAssessmentSecondary,
+	}}).Error)
 
 	require.NoError(t, service.UpdateRecommendations())
 
 	recommendations := getRecommendations(t, db)
-	require.Len(t, recommendations, 1, "the three votes must not be split by the scope")
-	assert.Equal(t, testAssessmentPrimary, recommendations[0].EventType)
+	require.Len(t, recommendations, 1)
+	require.NotNil(t, recommendations[0].PathPatternStatement)
+	assert.Equal(t, pattern, recommendations[0].PathPatternStatement.PathPattern)
+	assert.Equal(t, testAssessmentPrimary, recommendations[0].PathPatternStatement.Status)
+	assert.InDelta(t, 1.0, getInstance(t, db, other.ID).DynamicTrustScore, 1e-9, "the other pattern is no vote against the candidate")
 }
 
 func TestUpdateRecommendations_ReplacesPreviousRecommendations(t *testing.T) {
 	service, db := setupRecommendationService(t)
-	stale := models.Recommendation{
-		CELExpression:   testExpression("CVE-stale"),
-		EventType:       testAssessmentPrimary,
+	stale := models.VEXRecommendation{Recommendation: schemas.VEXRecommendation{
+		CELStatement:    &schemas.CELVEXStatement{CELExpression: testExpression("CVE-stale"), Status: testAssessmentPrimary},
 		ConfidenceScore: 0.5,
-	}
+	}}
 	require.NoError(t, db.Create(&stale).Error)
 
 	expression := testExpression("CVE-2025-0003")
@@ -276,7 +296,8 @@ func TestUpdateRecommendations_ReplacesPreviousRecommendations(t *testing.T) {
 
 	recommendations := getRecommendations(t, db)
 	require.Len(t, recommendations, 1, "recommendations without votes should be removed")
-	assert.Equal(t, expression, recommendations[0].CELExpression)
+	require.NotNil(t, recommendations[0].CELStatement)
+	assert.Equal(t, expression, recommendations[0].CELStatement.CELExpression)
 }
 
 func TestUpdateRecommendations_RecalculatesDynamicTrustScore(t *testing.T) {
@@ -305,8 +326,8 @@ func TestUpdateRecommendations_RecalculatesDynamicTrustScore(t *testing.T) {
 
 		// the loser votes against the majority in both groups
 		loser := createInstance(t, db, "multi-loser", 0.5, oldInstance())
-		createVexRule(t, db, loser.ID, nil, firstExpression, testAssessmentSecondary)
-		createVexRule(t, db, loser.ID, nil, secondExpression, testAssessmentSecondary)
+		createStatement(t, db, loser.ID, firstExpression, testAssessmentSecondary)
+		createStatement(t, db, loser.ID, secondExpression, testAssessmentSecondary)
 
 		require.NoError(t, service.UpdateRecommendations())
 
@@ -339,9 +360,8 @@ func TestUpdateRecommendations_DynamicTrustScoreIsRecalculatedFromOne(t *testing
 	})
 
 	t.Run("instance recovers once it votes with the majority", func(t *testing.T) {
-		result := db.Model(&models.VEXRule{}).Where("instance_id = ?", loserID).Update("event_type", testAssessmentPrimary)
-		require.NoError(t, result.Error)
-		require.Equal(t, int64(1), result.RowsAffected)
+		require.NoError(t, db.Where("instance_id = ?", loserID).Delete(&models.VEXStatement{}).Error)
+		createStatement(t, db, loserID, expression, testAssessmentPrimary)
 
 		require.NoError(t, service.UpdateRecommendations())
 
@@ -365,7 +385,7 @@ func TestUpdateRecommendations_DynamicTrustScoreReducesVotingWeight(t *testing.T
 
 	recommendation, ok := findRecommendation(getRecommendations(t, db), expression)
 	require.True(t, ok)
-	assert.Equal(t, testAssessmentSecondary, recommendation.EventType)
+	assert.Equal(t, testAssessmentSecondary, recommendation.CELStatement.Status)
 }
 
 func TestUpdateRecommendations_StoresConfidenceScore(t *testing.T) {
@@ -586,9 +606,9 @@ func TestSecurity_DynamicTrustScoreStaysAtZeroWhileTheInstanceKeepsLosing(t *tes
 	for i := range votings {
 		expression := testExpression(fmt.Sprintf("CVE-loss-%d", i))
 		for _, instance := range majority {
-			createVexRule(t, db, instance.ID, nil, expression, testAssessmentPrimary)
+			createStatement(t, db, instance.ID, expression, testAssessmentPrimary)
 		}
-		createVexRule(t, db, loser.ID, nil, expression, testAssessmentSecondary)
+		createStatement(t, db, loser.ID, expression, testAssessmentSecondary)
 	}
 
 	for run := range 2 {

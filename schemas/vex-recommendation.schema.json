@@ -31,7 +31,6 @@
           "name": "CVE-2026-1001"
         },
         "path_pattern": ["*", "pkg:npm/example-lib@>=2.0.0,<2.3.1"],
-        "instance": "6f1c2a8e-3b4d-4e5f-9a0b-1c2d3e4f5a6b",
         "status": "affected",
         "action_statement": "Upgrade to 2.3.1 or later.",
         "import_time": "2026-12-02T13:00:00Z"

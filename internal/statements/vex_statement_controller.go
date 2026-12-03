@@ -12,42 +12,41 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package vexRule
+package statements
 
 import (
 	"log/slog"
 	"net/http"
 
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/middlewares"
-	"github.com/l3montree-dev/devguard/dtos"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/schemas"
 	"github.com/labstack/echo/v4"
 )
 
-type VEXRuleController struct {
-	vexRuleService *VEXRuleService
+type VEXStatementController struct {
+	vexStatementService *VEXStatementService
 }
 
-func NewVEXRuleController(vexRuleService *VEXRuleService) *VEXRuleController {
-	return &VEXRuleController{
-		vexRuleService: vexRuleService,
+func NewVEXStatementController(vexStatementService *VEXStatementService) *VEXStatementController {
+	return &VEXStatementController{
+		vexStatementService: vexStatementService,
 	}
 }
 
-func (controller *VEXRuleController) Submit(ctx echo.Context) error {
+func (controller *VEXStatementController) Submit(ctx echo.Context) error {
 	instance := middlewares.GetInstance(ctx)
 
-	// the request format is shared with DevGuard
-	var request dtos.VEXExchangeSubmitRequest
-	if err := ctx.Bind(&request); err != nil {
+	var submission schemas.VEXSubmission
+	if err := ctx.Bind(&submission); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body").WithInternal(err)
 	}
 
-	accepted, err := controller.vexRuleService.HandleAndReplace(instance.ID, request.Rules)
+	accepted, err := controller.vexStatementService.HandleAndReplace(instance.ID, submission)
 	if err != nil {
-		slog.Error("could not store submitted vex rules", "fingerprint", instance.Fingerprint, "err", err)
+		slog.Error("could not store submitted vex statements", "fingerprint", instance.Fingerprint, "err", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
 
-	slog.Info("stored submitted vex rules", "fingerprint", instance.Fingerprint, "submitted", len(request.Rules), "accepted", len(accepted))
+	slog.Info("stored submitted vex statements", "fingerprint", instance.Fingerprint, "submitted", len(submission.PathPatternStatements)+len(submission.CELStatements), "accepted", len(accepted))
 	return ctx.NoContent(http.StatusNoContent)
 }

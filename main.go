@@ -14,7 +14,7 @@ import (
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/instances"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/middlewares"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/recommendations"
-	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/vexRule"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/statements"
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
 	"github.com/lmittmann/tint"
@@ -80,19 +80,19 @@ func main() {
 	}
 
 	instanceRepository := repositories.NewInstanceRepository(db)
-	vexRuleRepository := repositories.NewVEXRuleRepository(db)
+	vexStatementRepository := repositories.NewVEXStatementRepository(db)
 	recommendationRepository := repositories.NewRecommendationRepository(db)
 
 	instanceService := instances.NewInstanceService(instanceRepository)
-	vexRuleService := vexRule.NewVEXRuleService(vexRuleRepository)
-	recommendationService := recommendations.NewRecommendationService(recommendationRepository, vexRuleRepository, instanceRepository, instanceService)
+	vexStatementService := statements.NewVEXStatementService(vexStatementRepository)
+	recommendationService := recommendations.NewRecommendationService(recommendationRepository, vexStatementRepository, instanceRepository, instanceService)
 
 	instanceController := instances.NewInstanceController(instanceService)
-	vexRuleController := vexRule.NewVEXRuleController(vexRuleService)
+	vexStatementController := statements.NewVEXStatementController(vexStatementService)
 	recommendationController := recommendations.NewRecommendationController(recommendationRepository)
 
 	// the voting runs independently of the submissions, once per interval
-	go daemons.RunRecommendationDaemon(recommendationService, vexRuleService)
+	go daemons.RunRecommendationDaemon(recommendationService, vexStatementService)
 
 	e := echo.New()
 	e.HideBanner = true
@@ -104,7 +104,7 @@ func main() {
 	e.POST("/instances/register", instanceController.Register, middlewares.RegistrationAuthMiddleware())
 
 	instanceRoutes := e.Group("", middlewares.InstanceAuthMiddleware(instanceRepository))
-	instanceRoutes.POST("/vex-rules", vexRuleController.Submit)
+	instanceRoutes.POST("/vex-statements", vexStatementController.Submit)
 	instanceRoutes.GET("/recommendations", recommendationController.GetAll)
 
 	slog.Info("starting server on :8080")

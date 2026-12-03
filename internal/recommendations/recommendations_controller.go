@@ -18,8 +18,8 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/models"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database/repositories"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/schemas"
 	"github.com/labstack/echo/v4"
 )
 
@@ -33,16 +33,6 @@ func NewRecommendationController(recommendationRepository *repositories.Recommen
 	}
 }
 
-type recommendationDTO struct {
-	CVEScope                *string                            `json:"cveScope"`
-	CELExpression           string                             `json:"celExpression"`
-	ConfidenceScore         float64                            `json:"confidenceScore"`
-	Title                   string                             `json:"title"`
-	Justification           string                             `json:"justification"`
-	EventType               models.VulnEventType               `json:"eventType"`
-	MechanicalJustification models.MechanicalJustificationType `json:"mechanicalJustification"`
-}
-
 func (controller *RecommendationController) GetAll(ctx echo.Context) error {
 	recommendations, err := controller.recommendationRepository.GetAll(nil)
 	if err != nil {
@@ -50,17 +40,9 @@ func (controller *RecommendationController) GetAll(ctx echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
 
-	response := make([]recommendationDTO, 0, len(recommendations))
+	response := make([]schemas.VEXRecommendation, 0, len(recommendations))
 	for _, recommendation := range recommendations {
-		response = append(response, recommendationDTO{
-			CVEScope:                recommendation.CVEScope,
-			CELExpression:           recommendation.CELExpression,
-			EventType:               recommendation.EventType,
-			Title:                   recommendation.Title,
-			Justification:           recommendation.Justification,
-			MechanicalJustification: recommendation.MechanicalJustification,
-			ConfidenceScore:         recommendation.ConfidenceScore,
-		})
+		response = append(response, recommendation.Recommendation)
 	}
 	return ctx.JSON(http.StatusOK, response)
 }

@@ -30,9 +30,6 @@ type CELVEXStatement struct {
 	// expression of an instance is kept, superseded ones are dropped on import.
 	ImportTime time.Time `json:"import_time" yaml:"import_time" mapstructure:"import_time"`
 
-	// The DevGuard instance that submitted the statement.
-	Instance string `json:"instance" yaml:"instance" mapstructure:"instance"`
-
 	// Justification corresponds to the JSON schema field "justification".
 	Justification *Justification `json:"justification,omitempty,omitzero" yaml:"justification,omitempty" mapstructure:"justification,omitempty"`
 
@@ -66,7 +63,8 @@ type PathPatternVEXStatement struct {
 	// What consumers of an affected product should do.
 	ActionStatement *string `json:"action_statement,omitempty,omitzero" yaml:"action_statement,omitempty" mapstructure:"action_statement,omitempty"`
 
-	// The upstream dataset the statement was taken from.
+	// The upstream dataset the statement was taken from. Missing for statements of
+	// DevGuard instances.
 	Dataset *string `json:"dataset,omitempty,omitzero" yaml:"dataset,omitempty" mapstructure:"dataset,omitempty"`
 
 	// ImpactStatement corresponds to the JSON schema field "impact_statement".
@@ -76,9 +74,6 @@ type PathPatternVEXStatement struct {
 	// and path pattern of a dataset or instance is kept, superseded ones are dropped
 	// on import.
 	ImportTime time.Time `json:"import_time" yaml:"import_time" mapstructure:"import_time"`
-
-	// The DevGuard instance that submitted the statement.
-	Instance *string `json:"instance,omitempty,omitzero" yaml:"instance,omitempty" mapstructure:"instance,omitempty"`
 
 	// Justification corresponds to the JSON schema field "justification".
 	Justification *Justification `json:"justification,omitempty,omitzero" yaml:"justification,omitempty" mapstructure:"justification,omitempty"`
