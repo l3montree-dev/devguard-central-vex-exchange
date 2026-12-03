@@ -137,6 +137,32 @@ func TestCSAF(t *testing.T) {
 	}, statements)
 }
 
+func TestCSAF_ImpactThatRepeatsTheJustificationIsDropped(t *testing.T) {
+	statements, err := Document([]byte(`{
+		"document": {"category": "csaf_vex"},
+		"product_tree": {"branches": [
+			{"category": "product_name", "name": "a", "product": {"product_id": "a", "product_identification_helper": {"purl": "pkg:golang/a@v1.0.0"}}},
+			{"category": "product_name", "name": "b", "product": {"product_id": "b", "product_identification_helper": {"purl": "pkg:golang/b@v1.0.0"}}}
+		]},
+		"vulnerabilities": [{
+			"cve": "CVE-2026-1001",
+			"notes": [{"category": "description", "text": "concerns only one of the products"}],
+			"flags": [{"label": "vulnerable_code_not_present", "product_ids": ["a"]}],
+			"threats": [
+				{"category": "impact", "details": "vulnerable_code_not_present", "product_ids": ["a"]},
+				{"category": "impact", "details": "vulnerable_code_not_in_execute_path", "product_ids": ["b"]}
+			],
+			"product_status": {"known_not_affected": ["a", "b"]}
+		}]
+	}`))
+
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []schemas.PathPatternVEXStatement{
+		{Vulnerability: "CVE-2026-1001", PathPattern: schemas.PathPattern{"pkg:golang/a@v1.0.0", "*"}, Status: schemas.StatusNotAffected, Justification: new(schemas.JustificationVulnerableCodeNotPresent)},
+		{Vulnerability: "CVE-2026-1001", PathPattern: schemas.PathPattern{"pkg:golang/b@v1.0.0", "*"}, Status: schemas.StatusNotAffected, Justification: new(schemas.JustificationVulnerableCodeNotInExecutePath)},
+	}, statements, "an impact without flag becomes the justification")
+}
+
 func TestCycloneDX(t *testing.T) {
 	statements, err := Document([]byte(cycloneDXDocument))
 

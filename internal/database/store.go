@@ -96,19 +96,30 @@ func createInBatches[Model any](tx *gorm.DB, models []Model) error {
 	return tx.CreateInBatches(models, batchSize).Error
 }
 
-func UpsertDatasetPathPatternStatement(db *gorm.DB, statement *DatasetPathPatternStatement) error {
-	return db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, UpdateAll: true}).Create(statement).Error
+// postgres rejects an upsert that affects the same row twice, so the ids have to be unique
+func UpsertDatasetPathPatternStatements(db *gorm.DB, statements []DatasetPathPatternStatement) error {
+	if len(statements) == 0 {
+		return nil
+	}
+	batchSize, err := calcBatchSize(db, new(DatasetPathPatternStatement))
+	if err != nil {
+		return err
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, UpdateAll: true}).CreateInBatches(statements, batchSize).Error
+	})
 }
 
-func DeleteDatasetPathPatternStatement(db *gorm.DB, dataset string, id uuid.UUID) error {
-	result := db.Where("dataset = ? AND id = ?", dataset, id).Delete(&DatasetPathPatternStatement{})
-	if result.Error != nil {
-		return result.Error
+func DeleteDatasetPathPatternStatements(db *gorm.DB, dataset string, ids []uuid.UUID) (int64, error) {
+	if len(ids) == 0 {
+		return 0, nil
 	}
-	if result.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
+	values := make([]string, len(ids))
+	for i, id := range ids {
+		values[i] = id.String()
 	}
-	return nil
+	result := db.Where("dataset = ? AND id = ANY(?::uuid[])", dataset, pq.Array(values)).Delete(&DatasetPathPatternStatement{})
+	return result.RowsAffected, result.Error
 }
 
 func ListDatasetPathPatternStatements(db *gorm.DB, dataset string, after uuid.UUID, limit int) ([]DatasetPathPatternStatement, error) {

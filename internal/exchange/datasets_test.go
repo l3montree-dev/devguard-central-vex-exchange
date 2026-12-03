@@ -37,16 +37,22 @@ func collectorRequest(method, path, body, collectorID, secret string) *http.Requ
 	return request
 }
 
-// createDatasetStatement adds the statement to the dataset as the test collector and returns the stored one.
-func createDatasetStatement(t *testing.T, e *echo.Echo, dataset string, statement schemas.PathPatternVEXStatement) schemas.DatasetStatement {
+func createDatasetStatements(t *testing.T, e *echo.Echo, dataset string, statements ...schemas.PathPatternVEXStatement) []schemas.DatasetStatement {
 	t.Helper()
-	body, err := json.Marshal(statement)
+	body, err := json.Marshal(statements)
 	require.NoError(t, err)
 	response := serve(e, collectorRequest(http.MethodPost, "/datasets/"+dataset+"/statements", string(body), "collector", testCollectorSecret))
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-	var created schemas.DatasetStatement
+	var created []schemas.DatasetStatement
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &created))
 	return created
+}
+
+func createDatasetStatement(t *testing.T, e *echo.Echo, dataset string, statement schemas.PathPatternVEXStatement) schemas.DatasetStatement {
+	t.Helper()
+	created := createDatasetStatements(t, e, dataset, statement)
+	require.Len(t, created, 1)
+	return created[0]
 }
 
 func listDatasetStatements(t *testing.T, e *echo.Echo, query string) schemas.DatasetStatementPage {
@@ -98,11 +104,27 @@ func TestCreateDatasetStatement_RejectsInvalidStatements(t *testing.T) {
 		"missing justification": {Vulnerability: "CVE-2026-1001", PathPattern: schemas.PathPattern{"pkg:npm/lib@1.0.0"}, Status: schemas.StatusNotAffected},
 	} {
 		t.Run(name, func(t *testing.T) {
-			body, _ := json.Marshal(statement)
+			body, _ := json.Marshal([]schemas.PathPatternVEXStatement{rancherStatement("CVE-2026-1002", "pkg:npm/lib@1.0.0"), statement})
 			response := serve(e, collectorRequest(http.MethodPost, "/datasets/rancher/statements", string(body), "collector", testCollectorSecret))
 			assert.Equal(t, http.StatusBadRequest, response.Code)
+			assert.Empty(t, listDatasetStatements(t, e, "").Statements, "a request with an invalid statement stores nothing")
 		})
 	}
+}
+
+func TestCreateDatasetStatements_StatementsThatAreEqualAfterTheNormalizationAreStoredOnce(t *testing.T) {
+	e, _ := setupDatasetRoutes(t)
+	encoded := rancherStatement("CVE-2026-1001", "pkg:golang/app@*", "*", "pkg:golang/golang.org%2Fx%2Fcrypto@v0.48.0")
+	decoded := rancherStatement("CVE-2026-1001", "pkg:golang/app@*", "*", "*", "pkg:golang/golang.org/x/crypto@v0.48.0")
+	decoded.Status = schemas.StatusAffected
+	decoded.Justification = nil
+	decoded.ActionStatement = new("upgrade")
+
+	created := createDatasetStatements(t, e, "rancher", encoded, decoded)
+
+	require.Len(t, created, 1)
+	assert.Equal(t, schemas.PathPattern{"pkg:golang/app@*", "*", "pkg:golang/golang.org/x/crypto@v0.48.0"}, created[0].Statement.PathPattern)
+	assert.Equal(t, schemas.StatusAffected, created[0].Statement.Status, "the last statement wins")
 }
 
 func TestListDatasetStatements_Pages(t *testing.T) {
@@ -126,21 +148,37 @@ func TestListDatasetStatements_Pages(t *testing.T) {
 	assert.ElementsMatch(t, ids, listed)
 }
 
-func TestDeleteDatasetStatement(t *testing.T) {
+func TestDeleteDatasetStatements(t *testing.T) {
 	e, _ := setupDatasetRoutes(t)
-	created := createDatasetStatement(t, e, "rancher", rancherStatement("CVE-2026-1001", "pkg:npm/lib@1.0.0"))
-	deleteStatement := func() int {
-		return serve(e, collectorRequest(http.MethodDelete, "/datasets/rancher/statements/"+created.ID, "", "collector", testCollectorSecret)).Code
+	created := createDatasetStatements(t, e, "rancher",
+		rancherStatement("CVE-2026-1001", "pkg:npm/lib@1.0.0"),
+		rancherStatement("CVE-2026-1002", "pkg:npm/lib@1.0.0"),
+		rancherStatement("CVE-2026-1003", "pkg:npm/lib@1.0.0"),
+	)
+	deleteStatements := func(ids ...string) (int, DeletedDatasetStatements) {
+		body, _ := json.Marshal(ids)
+		response := serve(e, collectorRequest(http.MethodPost, "/datasets/rancher/statements/delete", string(body), "collector", testCollectorSecret))
+		var deleted DeletedDatasetStatements
+		_ = json.Unmarshal(response.Body.Bytes(), &deleted)
+		return response.Code, deleted
 	}
 
-	assert.Equal(t, http.StatusNoContent, deleteStatement())
-	assert.Equal(t, http.StatusNotFound, deleteStatement())
-	assert.Empty(t, listDatasetStatements(t, e, "").Statements)
+	code, deleted := deleteStatements(created[0].ID, created[1].ID, uuid.NewString())
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, int64(2), deleted.Deleted, "unknown ids are ignored")
+
+	code, _ = deleteStatements("not-a-uuid")
+	assert.Equal(t, http.StatusBadRequest, code)
+
+	remaining := listDatasetStatements(t, e, "").Statements
+	require.Len(t, remaining, 1)
+	assert.Equal(t, created[2].ID, remaining[0].ID)
 }
 
 func TestSecurity_DatasetStatements_RequireCollectorOfTheDataset(t *testing.T) {
 	e, db := setupDatasetRoutes(t)
-	body, _ := json.Marshal(rancherStatement("CVE-2026-1001", "pkg:npm/lib@1.0.0"))
+	body, _ := json.Marshal([]schemas.PathPatternVEXStatement{rancherStatement("CVE-2026-1001", "pkg:npm/lib@1.0.0")})
+	ids, _ := json.Marshal([]string{uuid.NewString()})
 
 	for name, tc := range map[string]struct {
 		dataset, collectorID, secret string
@@ -155,7 +193,7 @@ func TestSecurity_DatasetStatements_RequireCollectorOfTheDataset(t *testing.T) {
 			path := "/datasets/" + tc.dataset + "/statements"
 			assert.Equal(t, tc.status, serve(e, collectorRequest(http.MethodPost, path, string(body), tc.collectorID, tc.secret)).Code)
 			assert.Equal(t, tc.status, serve(e, collectorRequest(http.MethodGet, path, "", tc.collectorID, tc.secret)).Code)
-			assert.Equal(t, tc.status, serve(e, collectorRequest(http.MethodDelete, path+"/"+uuid.NewString(), "", tc.collectorID, tc.secret)).Code)
+			assert.Equal(t, tc.status, serve(e, collectorRequest(http.MethodPost, path+"/delete", string(ids), tc.collectorID, tc.secret)).Code)
 		})
 	}
 

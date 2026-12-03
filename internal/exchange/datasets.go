@@ -2,6 +2,7 @@ package exchange
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -13,7 +14,6 @@ import (
 	"github.com/l3montree-dev/devguard-central-vex-exchange/normalize"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/schemas"
 	"github.com/labstack/echo/v4"
-	"gorm.io/gorm"
 )
 
 const (
@@ -87,43 +87,63 @@ func (server *Server) ListDatasetStatements(ctx echo.Context) error {
 	return ctx.JSON(http.StatusOK, page)
 }
 
-// CreateDatasetStatement godoc
+// CreateDatasetStatements godoc
 //
-//	@ID		createDatasetStatement
-//	@Summary		Add a statement to a dataset
-//	@Description	Normalizes the statement and stores it. A statement with the same vulnerability and path pattern is updated instead.
+//	@ID				createDatasetStatements
+//	@Summary		Add statements to a dataset
+//	@Description	Normalizes the statements and stores them in one transaction. A statement with the same vulnerability and path pattern as a stored one updates it. If one statement is invalid, none is stored.
 //	@Tags			datasets
 //	@Accept			json
 //	@Produce		json
-//	@Param			dataset		path		string							true	"dataset"
-//	@Param			X-Collector-ID		header		string							true	"id of the collector"
-//	@Param			statement	body		schemas.PathPatternVEXStatement	true	"statement, dataset and import_time are set by the exchange"
-//	@Success		200			{object}	schemas.DatasetStatement
-//	@Failure		400			{object}	ErrorResponse
-//	@Failure		401			{object}	ErrorResponse
-//	@Failure		403			{object}	ErrorResponse
+//	@Param			dataset			path		string								true	"dataset"
+//	@Param			X-Collector-ID	header		string								true	"id of the collector"
+//	@Param			statements		body		[]schemas.PathPatternVEXStatement	true	"at most 10000 statements, dataset and import_time are set by the exchange"
+//	@Success		200				{array}		schemas.DatasetStatement
+//	@Failure		400				{object}	ErrorResponse
+//	@Failure		401				{object}	ErrorResponse
+//	@Failure		403				{object}	ErrorResponse
 //	@Security		CollectorSecret
 //	@Router			/datasets/{dataset}/statements [post]
-func (server *Server) CreateDatasetStatement(ctx echo.Context) error {
+func (server *Server) CreateDatasetStatements(ctx echo.Context) error {
 	dataset, err := datasetOfCollector(ctx)
 	if err != nil {
 		return err
 	}
 
-	var statement schemas.PathPatternVEXStatement
-	if err := ctx.Bind(&statement); err != nil {
+	var statements []schemas.PathPatternVEXStatement
+	if err := ctx.Bind(&statements); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body").WithInternal(err)
 	}
-	datasetStatement, err := validDatasetStatement(dataset, statement, time.Now())
-	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	if len(statements) > maximumPageSize {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("at most %d statements per request", maximumPageSize))
 	}
 
-	if err := database.UpsertDatasetPathPatternStatement(server.db, &datasetStatement); err != nil {
-		slog.Error("could not store dataset statement", "dataset", dataset, "err", err)
+	importTime := time.Now()
+	datasetStatements := make([]database.DatasetPathPatternStatement, 0, len(statements))
+	indexOfID := make(map[uuid.UUID]int, len(statements))
+	for i, statement := range statements {
+		datasetStatement, err := validDatasetStatement(dataset, statement, importTime)
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("statement %d: %s", i, err))
+		}
+		// statements that only differ before the normalization are the same statement, the last one wins
+		if index, ok := indexOfID[datasetStatement.ID]; ok {
+			datasetStatements[index] = datasetStatement
+			continue
+		}
+		indexOfID[datasetStatement.ID] = len(datasetStatements)
+		datasetStatements = append(datasetStatements, datasetStatement)
+	}
+
+	if err := database.UpsertDatasetPathPatternStatements(server.db, datasetStatements); err != nil {
+		slog.Error("could not store dataset statements", "dataset", dataset, "err", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
-	return ctx.JSON(http.StatusOK, toDatasetStatement(datasetStatement))
+	stored := make([]schemas.DatasetStatement, len(datasetStatements))
+	for i, statement := range datasetStatements {
+		stored[i] = toDatasetStatement(statement)
+	}
+	return ctx.JSON(http.StatusOK, stored)
 }
 
 // GetLatestDatasetTimestamp godoc
@@ -153,39 +173,53 @@ func (server *Server) GetLatestDatasetTimestamp(ctx echo.Context) error {
 	return ctx.JSON(http.StatusOK, schemas.DatasetTimestamp{Timestamp: latest})
 }
 
-// DeleteDatasetStatement godoc
+type DeletedDatasetStatements struct {
+	Deleted int64 `json:"deleted" validate:"required"`
+}
+
+// DeleteDatasetStatements godoc
 //
-//	@ID	deleteDatasetStatement
-//	@Summary	Delete a statement of a dataset
-//	@Tags		datasets
-//	@Param		dataset	path	string	true	"dataset"
-//	@Param		X-Collector-ID	header	string	true	"id of the collector"
-//	@Param		id		path	string	true	"statement id"
-//	@Success	204
-//	@Failure	401	{object}	ErrorResponse
-//	@Failure	403	{object}	ErrorResponse
-//	@Failure	404	{object}	ErrorResponse
-//	@Security	CollectorSecret
-//	@Router		/datasets/{dataset}/statements/{id} [delete]
-func (server *Server) DeleteDatasetStatement(ctx echo.Context) error {
+//	@ID				deleteDatasetStatements
+//	@Summary		Delete statements of a dataset
+//	@Description	Deletes the statements with the ids in one transaction. Ids that are not in the dataset are ignored, they may have been deleted in the meantime.
+//	@Tags			datasets
+//	@Accept			json
+//	@Produce		json
+//	@Param			dataset			path		string		true	"dataset"
+//	@Param			X-Collector-ID	header		string		true	"id of the collector"
+//	@Param			ids				body		[]string	true	"at most 10000 statement ids"
+//	@Success		200				{object}	DeletedDatasetStatements
+//	@Failure		400				{object}	ErrorResponse
+//	@Failure		401				{object}	ErrorResponse
+//	@Failure		403				{object}	ErrorResponse
+//	@Security		CollectorSecret
+//	@Router			/datasets/{dataset}/statements/delete [post]
+func (server *Server) DeleteDatasetStatements(ctx echo.Context) error {
 	dataset, err := datasetOfCollector(ctx)
 	if err != nil {
 		return err
 	}
-	id, err := uuid.Parse(ctx.Param("id"))
-	if err != nil {
-		return echo.NewHTTPError(http.StatusNotFound, "statement not found")
+
+	var values []string
+	if err := ctx.Bind(&values); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body").WithInternal(err)
+	}
+	if len(values) > maximumPageSize {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("at most %d ids per request", maximumPageSize))
+	}
+	ids := make([]uuid.UUID, len(values))
+	for i, value := range values {
+		if ids[i], err = uuid.Parse(value); err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("invalid id %q", value))
+		}
 	}
 
-	err = database.DeleteDatasetPathPatternStatement(server.db, dataset, id)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return echo.NewHTTPError(http.StatusNotFound, "statement not found")
-	}
+	deleted, err := database.DeleteDatasetPathPatternStatements(server.db, dataset, ids)
 	if err != nil {
-		slog.Error("could not delete dataset statement", "dataset", dataset, "err", err)
+		slog.Error("could not delete dataset statements", "dataset", dataset, "err", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
-	return ctx.NoContent(http.StatusNoContent)
+	return ctx.JSON(http.StatusOK, DeletedDatasetStatements{Deleted: deleted})
 }
 
 func validDatasetStatement(dataset string, statement schemas.PathPatternVEXStatement, importTime time.Time) (database.DatasetPathPatternStatement, error) {

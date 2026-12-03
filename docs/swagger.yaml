@@ -1,5 +1,12 @@
 components:
   schemas:
+    exchange.DeletedDatasetStatements:
+      properties:
+        deleted:
+          type: integer
+      required:
+      - deleted
+      type: object
     exchange.ErrorResponse:
       properties:
         message:
@@ -290,9 +297,10 @@ paths:
       tags:
       - datasets
     post:
-      description: Normalizes the statement and stores it. A statement with the same
-        vulnerability and path pattern is updated instead.
-      operationId: createDatasetStatement
+      description: Normalizes the statements and stores them in one transaction. A
+        statement with the same vulnerability and path pattern as a stored one updates
+        it. If one statement is invalid, none is stored.
+      operationId: createDatasetStatements
       parameters:
       - description: dataset
         in: path
@@ -310,17 +318,21 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/schemas.PathPatternVEXStatement'
-              description: statement, dataset and import_time are set by the exchange
-              summary: statement
-        description: statement, dataset and import_time are set by the exchange
+              items:
+                $ref: '#/components/schemas/schemas.PathPatternVEXStatement'
+              title: statements
+              type: array
+        description: at most 10000 statements, dataset and import_time are set by
+          the exchange
         required: true
       responses:
         "200":
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/schemas.DatasetStatement'
+                items:
+                  $ref: '#/components/schemas/schemas.DatasetStatement'
+                type: array
           description: OK
         "400":
           content:
@@ -342,12 +354,14 @@ paths:
           description: Forbidden
       security:
       - CollectorSecret: []
-      summary: Add a statement to a dataset
+      summary: Add statements to a dataset
       tags:
       - datasets
-  /datasets/{dataset}/statements/{id}:
-    delete:
-      operationId: deleteDatasetStatement
+  /datasets/{dataset}/statements/delete:
+    post:
+      description: Deletes the statements with the ids in one transaction. Ids that
+        are not in the dataset are ignored, they may have been deleted in the meantime.
+      operationId: deleteDatasetStatements
       parameters:
       - description: dataset
         in: path
@@ -361,15 +375,29 @@ paths:
         required: true
         schema:
           type: string
-      - description: statement id
-        in: path
-        name: id
+      requestBody:
+        content:
+          application/json:
+            schema:
+              items:
+                type: string
+              title: ids
+              type: array
+        description: at most 10000 statement ids
         required: true
-        schema:
-          type: string
       responses:
-        "204":
-          description: No Content
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/exchange.DeletedDatasetStatements'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/exchange.ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
@@ -382,15 +410,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/exchange.ErrorResponse'
           description: Forbidden
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/exchange.ErrorResponse'
-          description: Not Found
       security:
       - CollectorSecret: []
-      summary: Delete a statement of a dataset
+      summary: Delete statements of a dataset
       tags:
       - datasets
   /datasets/{dataset}/statements/latest-timestamp:
