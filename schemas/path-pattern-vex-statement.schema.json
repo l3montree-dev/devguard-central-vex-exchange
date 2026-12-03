@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://api.exploitability-exchange.org/schemas/path-pattern-vex-statement.schema.json",
+  "title": "Path pattern VEX statement",
+  "description": "One VEX statement about a vulnerability on the dependency paths matched by a path pattern. It comes either from an upstream dataset (e.g. a vendor's OpenVEX documents) or from a DevGuard instance whose rule has the form vuln.cveId == \"<id>\" && matchesPattern(vuln, [...]). Every other DevGuard rule is a CEL VEX statement. Path patterns only contain purls and wildcards, so the statement generalizes across applications.\n\nA regular VEX statement is transformed into the path pattern [<product>, \"*\", <subcomponent>], or [<product>, \"*\"] if it names no subcomponent.",
+  "type": "object",
+  "required": ["vulnerability", "path_pattern", "status", "import_time"],
+  "additionalProperties": false,
+  "properties": {
+    "vulnerability": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "examples": ["CVE-2019-11840", "SUSE-2025-1234", "BDSA-2025-0719"]
+        },
+        "aliases": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "path_pattern": {
+      "description": "The dependency paths the statement applies to, from the root towards the vulnerable component. The pattern is matched against the suffix of a dependency path. \"*\" matches zero or more path elements. If the first element matches the scanned artifact itself, it is stripped and the rest has to match the whole path.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "anyOf": [
+          { "$ref": "#/$defs/purl" },
+          { "const": "*" }
+        ]
+      },
+      "examples": [
+        ["pkg:oci/rancher-agent@>=2.9.0,<2.10.0?repository_url=index.docker.io/rancher/rancher-agent", "*", "pkg:golang/golang.org/x/crypto@<0.17.0"],
+        ["pkg:golang/sigs.k8s.io/krew/site/functions@>=0.4.0", "*"],
+        ["*", "pkg:npm/example-lib@>=2.0.0,<2.3.1"]
+      ]
+    },
+    "dataset": {
+      "description": "The upstream dataset the statement was taken from.",
+      "type": "string",
+      "minLength": 1,
+      "examples": ["rancher"]
+    },
+    "instance": {
+      "description": "The DevGuard instance that submitted the statement.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["not_affected", "affected", "fixed", "under_investigation"]
+    },
+    "justification": {
+      "$ref": "#/$defs/justification"
+    },
+    "impact_statement": {
+      "type": "string",
+      "minLength": 1
+    },
+    "action_statement": {
+      "description": "What consumers of an affected product should do.",
+      "type": "string",
+      "minLength": 1
+    },
+    "import_time": {
+      "description": "When the statement was imported. Only the latest statement per vulnerability and path pattern of a dataset or instance is kept, superseded ones are dropped on import.",
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "oneOf": [
+    { "required": ["dataset"] },
+    { "required": ["instance"] }
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": { "status": { "const": "not_affected" } }
+      },
+      "then": {
+        "anyOf": [
+          { "required": ["justification"] },
+          { "required": ["impact_statement"] }
+        ]
+      },
+      "else": {
+        "not": { "required": ["justification"] }
+      }
+    },
+    {
+      "if": {
+        "properties": { "status": { "const": "affected" } }
+      },
+      "then": {
+        "required": ["action_statement"]
+      }
+    }
+  ],
+  "$defs": {
+    "purl": {
+      "description": "The version is required and is a semver constraint like >=1.0.0,<2.0.0 or an exact version like 1.5.0. Every qualifier of the pattern purl has to be present on the matched purl.",
+      "type": "string",
+      "pattern": "^pkg:[a-z0-9.+-]+/[^@\\s]+@[^\\s?#]+(\\?\\S*)?$",
+      "examples": [
+        "pkg:npm/lib@1.5.0",
+        "pkg:npm/lib@>=1.0.0,<2.0.0",
+        "pkg:oci/rancher-agent@>=2.9.0,<2.10.0?repository_url=index.docker.io/rancher/rancher-agent"
+      ]
+    },
+    "justification": {
+      "type": "string",
+      "enum": [
+        "component_not_present",
+        "vulnerable_code_not_present",
+        "vulnerable_code_not_in_execute_path",
+        "vulnerable_code_cannot_be_controlled_by_adversary",
+        "inline_mitigations_already_exist"
+      ]
+    }
+  },
+  "examples": [
+    {
+      "vulnerability": {
+        "name": "CVE-2019-11840",
+        "aliases": ["GO-2022-0209", "GHSA-r5c5-pr8j-pfp7"]
+      },
+      "path_pattern": ["pkg:golang/sigs.k8s.io/krew/site/functions@>=0.4.0", "*"],
+      "dataset": "rancher",
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "Govulncheck determined that the vulnerable code isn't called",
+      "import_time": "2026-12-02T13:00:00Z"
+    },
+    {
+      "vulnerability": {
+        "name": "BDSA-2025-0719"
+      },
+      "path_pattern": [
+        "pkg:oci/mirrored-cloud-provider-vsphere-csi-release-driver@>=3.0.0?repository_url=index.docker.io/rancher/mirrored-cloud-provider-vsphere-csi-release-driver",
+        "*",
+        "pkg:deb/debian/krb5@<1.21.0"
+      ],
+      "dataset": "rancher",
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Kerberos/GSSAPI authentication is not used by this component; krb5 is not in the execute path",
+      "import_time": "2026-12-02T13:00:00Z"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-1001"
+      },
+      "path_pattern": ["*", "pkg:npm/example-lib@>=2.0.0,<2.3.1"],
+      "instance": "6f1c2a8e-3b4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "status": "affected",
+      "action_statement": "Upgrade to 2.3.1 or later.",
+      "import_time": "2026-12-02T13:00:00Z"
+    }
+  ]
+}
