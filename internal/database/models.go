@@ -103,7 +103,7 @@ func (statement CrowdsourcedCELStatement) Vote() Vote {
 
 type PathPatternRecommendation struct {
 	Signature uuid.UUID `gorm:"type:uuid;primaryKey"`
-	PurlIndex
+	schemas.PurlIndex
 
 	schemas.PathPatternVEXStatement
 
@@ -146,32 +146,16 @@ func hashToUUID(s string) uuid.UUID {
 type DatasetPathPatternStatement struct {
 	ID        uuid.UUID `gorm:"type:uuid;primaryKey"`
 	Signature uuid.UUID `gorm:"type:uuid;not null"`
-	PurlIndex
+	schemas.PurlIndex
 
 	schemas.PathPatternVEXStatement
 
 	UpdatedAt time.Time
 }
 
-// the last purl of a path pattern, split so statements and recommendations can be looked up by purl or ecosystem
-type PurlIndex struct {
-	Ecosystem          string `gorm:"type:text;index"`
-	PurlWithoutVersion string `gorm:"type:text;index"`
-	Version            string `gorm:"type:text"`
-}
-
-func NewPurlIndex(pathPattern schemas.PathPattern) (PurlIndex, bool) {
-	for i := len(pathPattern) - 1; i >= 0; i-- {
-		if ecosystem, purlWithoutVersion, version, ok := pathPattern[i].Split(); ok {
-			return PurlIndex{Ecosystem: ecosystem, PurlWithoutVersion: purlWithoutVersion, Version: version}, true
-		}
-	}
-	return PurlIndex{}, false
-}
-
 // the statement has to be normalized and have its dataset set. A pattern without purl could never be looked up.
 func NewDatasetPathPatternStatement(statement schemas.PathPatternVEXStatement) (DatasetPathPatternStatement, bool) {
-	purlIndex, ok := NewPurlIndex(statement.PathPattern)
+	purlIndex, ok := schemas.NewPurlIndex(statement.PathPattern)
 	if !ok {
 		return DatasetPathPatternStatement{}, false
 	}

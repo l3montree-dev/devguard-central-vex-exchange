@@ -56,3 +56,20 @@ func (element PathElement) Split() (ecosystem string, purlWithoutVersion string,
 	}
 	return purl.Type, "pkg:" + purl.Type + "/" + name, purl.Version, true
 }
+
+// PurlIndex is the last purl of a path pattern, split so statements can be looked up by purl or ecosystem. The
+// exchange and the instances embed it in their tables, so both split the same way.
+type PurlIndex struct {
+	Ecosystem          string `gorm:"type:text;index"`
+	PurlWithoutVersion string `gorm:"type:text;index"`
+	Version            string `gorm:"type:text"`
+}
+
+func NewPurlIndex(pattern PathPattern) (PurlIndex, bool) {
+	for i := len(pattern) - 1; i >= 0; i-- {
+		if ecosystem, purlWithoutVersion, version, ok := pattern[i].Split(); ok {
+			return PurlIndex{Ecosystem: ecosystem, PurlWithoutVersion: purlWithoutVersion, Version: version}, true
+		}
+	}
+	return PurlIndex{}, false
+}
