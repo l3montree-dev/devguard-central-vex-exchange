@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/schemas"
 	"github.com/lib/pq"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -127,26 +128,36 @@ func DeleteDatasetPathPatternStatementsImportedBefore(db *gorm.DB, dataset strin
 	return result.RowsAffected, result.Error
 }
 
-func matchesPurlsOrEcosystems(db *gorm.DB, purlsWithoutVersion []string, ecosystems []string, key string, after uuid.UUID, limit int) *gorm.DB {
-	// a single array parameter instead of an IN list, postgres allows at most 65535 parameters per statement
-	return db.Where("(purl_without_version = ANY(?) OR ecosystem = ANY(?))", pq.Array(purlsWithoutVersion), pq.Array(ecosystems)).
-		Where(key+" > ?", after).Order(key).Limit(limit)
+func DatasetsWithStatements(db *gorm.DB) ([]string, error) {
+	var datasets []string
+	err := db.Model(&DatasetPathPatternStatement{}).Where("dataset IS NOT NULL").Distinct().Order("dataset").Pluck("dataset", &datasets).Error
+	return datasets, err
 }
 
-func QueryDatasetStatements(db *gorm.DB, purlsWithoutVersion []string, ecosystems []string, datasets []string, after uuid.UUID, limit int) ([]DatasetPathPatternStatement, error) {
-	query := matchesPurlsOrEcosystems(db, purlsWithoutVersion, ecosystems, "id", after, limit)
-	if len(datasets) > 0 {
-		query = query.Where("dataset = ANY(?)", pq.Array(datasets))
-	}
-	var statements []DatasetPathPatternStatement
-	err := query.Find(&statements).Error
+// FindInBatches orders by id, so the same statements always end up in the same archive
+func GetDatasetStatements(db *gorm.DB, dataset string) ([]schemas.PathPatternVEXStatement, error) {
+	var statements []schemas.PathPatternVEXStatement
+	var batch []DatasetPathPatternStatement
+	err := db.Where("dataset = ?", dataset).FindInBatches(&batch, 10_000, func(*gorm.DB, int) error {
+		for _, statement := range batch {
+			statements = append(statements, statement.PathPatternVEXStatement)
+		}
+		return nil
+	}).Error
 	return statements, err
 }
 
-func QueryPathPatternRecommendations(db *gorm.DB, purlsWithoutVersion []string, ecosystems []string, after uuid.UUID, limit int) ([]PathPatternRecommendation, error) {
-	var recommendations []PathPatternRecommendation
-	err := matchesPurlsOrEcosystems(db, purlsWithoutVersion, ecosystems, "signature", after, limit).Find(&recommendations).Error
-	return recommendations, err
+// in one snapshot, the recommendation daemon replaces both tables at once
+func GetRecommendations(db *gorm.DB) ([]PathPatternRecommendation, []CELRecommendation, error) {
+	var pathPatternRecommendations []PathPatternRecommendation
+	var celRecommendations []CELRecommendation
+	err := db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Order("signature").Find(&pathPatternRecommendations).Error; err != nil {
+			return err
+		}
+		return tx.Order("signature").Find(&celRecommendations).Error
+	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	return pathPatternRecommendations, celRecommendations, err
 }
 
 func LatestDatasetTimestamp(db *gorm.DB, dataset string) (*time.Time, error) {

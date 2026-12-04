@@ -144,3 +144,16 @@ func TestStatementsIntegrity_SurvivesTheDatabaseRoundTrip(t *testing.T) {
 	assert.Equal(t, StatementsIntegrity([]schemas.PathPatternVEXStatement{statement, other}), StatementsIntegrity([]schemas.PathPatternVEXStatement{other, stored}), "order, float32 and microseconds do not matter")
 	assert.NotEqual(t, StatementsIntegrity([]schemas.PathPatternVEXStatement{statement}), StatementsIntegrity([]schemas.PathPatternVEXStatement{other}))
 }
+
+func TestDiff(t *testing.T) {
+	statement := func(vulnerability string, status schemas.Status) schemas.PathPatternVEXStatement {
+		return schemas.PathPatternVEXStatement{Vulnerability: vulnerability, PathPattern: schemas.PathPattern{"pkg:npm/lib@1.0.0"}, Status: status}
+	}
+	previous := []schemas.PathPatternVEXStatement{statement("CVE-1", schemas.StatusNotAffected), statement("CVE-2", schemas.StatusNotAffected), statement("CVE-3", schemas.StatusNotAffected)}
+	current := []schemas.PathPatternVEXStatement{statement("CVE-1", schemas.StatusNotAffected), statement("CVE-2", schemas.StatusAffected), statement("CVE-4", schemas.StatusNotAffected)}
+
+	upserted, deleted := Diff(previous, current, KeyOfStatement)
+
+	assert.Equal(t, []schemas.PathPatternVEXStatement{statement("CVE-2", schemas.StatusAffected), statement("CVE-4", schemas.StatusNotAffected)}, upserted, "changed and new")
+	assert.Equal(t, []StatementKey{KeyOfStatement(statement("CVE-3", schemas.StatusNotAffected))}, deleted)
+}

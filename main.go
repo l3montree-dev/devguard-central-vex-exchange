@@ -1,6 +1,6 @@
 // @title			Exploitability Exchange
 // @version		1.0
-// @description	DevGuard instances submit their VEX statements and fetch the recommendations the exchange votes from them. Collectors publish the statements of upstream datasets, which instances query by purl.
+// @description	DevGuard instances submit their VEX statements and fetch the recommendations the exchange votes from them. Collectors publish the statements of upstream datasets. The exchange packs the datasets and the recommendations into archives every 12 hours, which instances download.
 package main
 
 // every security scheme needs its own comment block, swag names all schemes of a block after the first one
@@ -24,6 +24,7 @@ import (
 	"os"
 
 	"github.com/joho/godotenv"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/artifact"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/exchange"
 	"github.com/labstack/echo/v4"
@@ -56,6 +57,18 @@ func initLogger() {
 	slog.SetDefault(logger)
 }
 
+// signs once, so an unusable key stops the start instead of every publication
+func loadSigningKey(path string) ([]byte, error) {
+	key, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := artifact.Sign(key, nil); err != nil {
+		return nil, err
+	}
+	return key, nil
+}
+
 func main() {
 	initLogger()
 
@@ -79,8 +92,24 @@ func main() {
 		slog.Error("failed to load config", "path", configPath, "err", err)
 		return
 	}
+	config.ArtifactDir = os.Getenv("ARTIFACT_DIR")
+	if config.ArtifactDir == "" {
+		config.ArtifactDir = "artifacts"
+	}
+	if keyPath := os.Getenv("ARTIFACT_SIGNING_KEY_PATH"); keyPath != "" {
+		if config.SigningKey, err = loadSigningKey(keyPath); err != nil {
+			slog.Error("failed to load the artifact signing key", "path", keyPath, "err", err)
+			return
+		}
+	}
+
 	server := exchange.NewServer(db, config)
+	if err := server.LoadArtifacts(); err != nil {
+		slog.Error("failed to load the published artifacts", "dir", config.ArtifactDir, "err", err)
+		return
+	}
 	go server.RunRecommendationDaemon()
+	go server.RunArtifactDaemon()
 
 	e := echo.New()
 	e.HideBanner = true

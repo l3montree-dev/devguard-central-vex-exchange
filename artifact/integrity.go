@@ -13,8 +13,6 @@ import (
 	"time"
 )
 
-// IntegrityFile is part of every archive. The importer checks the files of the archive against it before reading
-// them, and the database after the import against the tables.
 const IntegrityFile = "integrity_checks.json"
 
 type FileIntegrity struct {
@@ -23,8 +21,7 @@ type FileIntegrity struct {
 	SHA256 string `json:"sha256"`
 }
 
-// TableIntegrity describes the rows an import has to end up with. How the checksum is calculated is up to the
-// table, the exporter and the importer only have to calculate it the same way.
+// the checksum algorithm is up to the table, exporter and importer only have to agree on it
 type TableIntegrity struct {
 	TableName  string `json:"table_name"`
 	Checksum   []byte `json:"checksum"`
@@ -36,6 +33,7 @@ type Integrity struct {
 	TableIntegrity   []TableIntegrity `json:"table_integrity,omitempty"`
 	ImportTimestamp  time.Time        `json:"import_timestamp"`
 	ArtifactChecksum string           `json:"artifact_checksum,omitempty"`
+	FromVersion      string           `json:"from_version,omitempty"`
 }
 
 func NewFileIntegrity(path string, items int) (FileIntegrity, error) {
@@ -70,7 +68,7 @@ func ReadIntegrity(dir string) (Integrity, error) {
 	return integrity, nil
 }
 
-// VerifyFiles checks the checksums of the extracted files. The item counts are checked by the caller while reading.
+// the item counts are checked by the caller while reading
 func VerifyFiles(dir string, integrity Integrity) error {
 	for _, file := range integrity.Files {
 		checksum, err := fileSHA256(filepath.Join(dir, filepath.Base(file.Name)))
@@ -93,8 +91,7 @@ func (integrity Integrity) File(name string) (FileIntegrity, bool) {
 	return FileIntegrity{}, false
 }
 
-// ValidateTableIntegrity returns the tables whose rows do not match the ground truth, and every table that is
-// not part of it.
+// a table missing from the ground truth fails as well
 func ValidateTableIntegrity(groundTruth []TableIntegrity, actual []TableIntegrity) ([]string, bool) {
 	var failing []string
 	for _, table := range actual {

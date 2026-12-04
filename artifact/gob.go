@@ -1,5 +1,3 @@
-// Package artifact writes and reads the archives the exchange and devguard distribute their data in: gob files packed
-// into a tar.zst archive, optionally signed like cosign sign-blob does.
 package artifact
 
 import (
@@ -60,7 +58,6 @@ func ReadGob(path string, out any) error {
 	return nil
 }
 
-// ReadGobStream decodes a file written by WriteGobItems and hands the items over in batches.
 func ReadGobStream[T any](ctx context.Context, path string, batchSize int, handleItems func([]T) error) error {
 	file, err := os.Open(path)
 	if err != nil {

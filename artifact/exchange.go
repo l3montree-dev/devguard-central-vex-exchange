@@ -9,9 +9,6 @@ import (
 	"github.com/l3montree-dev/devguard-central-vex-exchange/schemas"
 )
 
-// The archives the exchange publishes. A dataset archive holds DatasetStatementsFile, the recommendations archive
-// RecommendationsFile, both written with WriteGobItems: schemas.PathPatternVEXStatement and schemas.VEXRecommendation.
-// The table integrity of an archive covers its statements, StatementsTable or RecommendationsTable.
 const (
 	DatasetStatementsFile = "statements.gob"
 	RecommendationsFile   = "recommendations.gob"
@@ -19,7 +16,6 @@ const (
 	StatementsTable      = "statements"
 	RecommendationsTable = "recommendations"
 
-	// the base64 signature of the archive, see Sign
 	SignatureHeader = "X-Artifact-Signature"
 )
 
@@ -39,7 +35,7 @@ func RecommendationsIntegrity(recommendations []schemas.VEXRecommendation) Table
 		}
 		if recommendation.CELStatement != nil {
 			statement := *recommendation.CELStatement
-			statement.ImportTime = canonicalTime(statement.ImportTime)
+			statement.ImportTime = time.Time{}
 			recommendation.CELStatement = &statement
 		}
 		recommendation.Confidence = float64(float32(recommendation.Confidence))
@@ -49,9 +45,9 @@ func RecommendationsIntegrity(recommendations []schemas.VEXRecommendation) Table
 }
 
 // the importer reads the statements back from its database, which may store times in microseconds and the
-// confidence as float32
+// confidence as float32. The archives carry no import time.
 func canonicalStatement(statement schemas.PathPatternVEXStatement) schemas.PathPatternVEXStatement {
-	statement.ImportTime = canonicalTime(statement.ImportTime)
+	statement.ImportTime = time.Time{}
 	if statement.Timestamp != nil {
 		statement.Timestamp = new(canonicalTime(*statement.Timestamp))
 	}

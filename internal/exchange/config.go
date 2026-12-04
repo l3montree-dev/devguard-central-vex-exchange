@@ -11,6 +11,10 @@ import (
 // environment variables like ${COLLECTOR_SECRET} are expanded, so the secrets do not have to be in the file
 type Config struct {
 	Collectors []CollectorConfig `yaml:"collectors"`
+
+	// from the environment, a deployment mounts the key as a file
+	ArtifactDir string `yaml:"-"`
+	SigningKey  []byte `yaml:"-"`
 }
 
 type CollectorConfig struct {

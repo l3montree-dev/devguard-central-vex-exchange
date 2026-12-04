@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database"
-	"github.com/l3montree-dev/devguard-central-vex-exchange/schemas"
 	"github.com/labstack/echo/v4"
 	"gorm.io/gorm"
 )
@@ -20,6 +20,12 @@ const (
 type Server struct {
 	db         *gorm.DB
 	collectors map[string]CollectorConfig
+
+	artifactDir string
+	signingKey  []byte
+	// a request has to open the file of the version it announces
+	artifactsMutex sync.RWMutex
+	archives       map[string]publishedArchive
 }
 
 func NewServer(db *gorm.DB, config Config) *Server {
@@ -27,7 +33,7 @@ func NewServer(db *gorm.DB, config Config) *Server {
 	for _, collector := range config.Collectors {
 		collectors[collector.ID] = collector
 	}
-	return &Server{db: db, collectors: collectors}
+	return &Server{db: db, collectors: collectors, artifactDir: config.ArtifactDir, signingKey: config.SigningKey, archives: map[string]publishedArchive{}}
 }
 
 func (server *Server) RegisterRoutes(e *echo.Echo) {
@@ -42,8 +48,11 @@ func (server *Server) RegisterRoutes(e *echo.Echo) {
 
 	instanceRoutes := e.Group("", server.InstanceAuthMiddleware())
 	instanceRoutes.POST("/vex-statements", server.SubmitStatements)
-	instanceRoutes.POST("/recommendations/query", server.QueryRecommendations)
-	instanceRoutes.POST("/datasets/statements/query", server.QueryDatasets)
+	instanceRoutes.GET("/artifacts/datasets", server.ListDatasetArchives)
+	instanceRoutes.GET("/artifacts/datasets/:dataset", server.GetDatasetArchive)
+	instanceRoutes.GET("/artifacts/datasets/:dataset/diff", server.GetDatasetDiff)
+	instanceRoutes.GET("/artifacts/recommendations", server.GetRecommendationsArchive)
+	instanceRoutes.GET("/artifacts/recommendations/diff", server.GetRecommendationsDiff)
 }
 
 // only for the API docs, echo writes this body for every error
@@ -99,56 +108,6 @@ func (server *Server) register(publicKey string) error {
 		return fmt.Errorf("could not register instance: %w", err)
 	}
 	return nil
-}
-
-// QueryRecommendations godoc
-//
-//	@ID				queryRecommendations
-//	@Summary		Query the recommendations about purls or ecosystems
-//	@Description	Returns the path pattern recommendations whose path pattern ends with one of the purls in any version, or with a purl of one of the ecosystems, one page at a time. CEL recommendations cannot be matched by purl, all of them are on the first page. The instance checks the version constraints of the path patterns itself.
-//	@Tags			recommendations
-//	@Accept			json
-//	@Produce		json
-//	@Param			query	body		schemas.Query	true	"at most 100000 purls, a page has at most 10000 path pattern recommendations"
-//	@Success		200		{object}	schemas.RecommendationPage
-//	@Failure		400		{object}	ErrorResponse
-//	@Failure		401		{object}	ErrorResponse
-//	@Security		InstanceSignature
-//	@Router			/recommendations/query [post]
-func (server *Server) QueryRecommendations(ctx echo.Context) error {
-	var query schemas.Query
-	if err := ctx.Bind(&query); err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body").WithInternal(err)
-	}
-	parsed, err := parseQuery(query)
-	if err != nil {
-		return err
-	}
-
-	pathPatternRecommendations, err := database.QueryPathPatternRecommendations(server.db, parsed.purlsWithoutVersion, parsed.ecosystems, parsed.after, parsed.limit)
-	if err != nil {
-		slog.Error("could not query path pattern recommendations", "err", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
-	}
-	var celRecommendations []database.CELRecommendation
-	if query.Cursor == "" {
-		if celRecommendations, err = database.GetAll[database.CELRecommendation](server.db); err != nil {
-			slog.Error("could not load cel recommendations", "err", err)
-			return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
-		}
-	}
-
-	page := schemas.RecommendationPage{Recommendations: make([]schemas.VEXRecommendation, 0, len(pathPatternRecommendations)+len(celRecommendations))}
-	for _, recommendation := range pathPatternRecommendations {
-		page.Recommendations = append(page.Recommendations, recommendation.ToSchema())
-	}
-	for _, recommendation := range celRecommendations {
-		page.Recommendations = append(page.Recommendations, recommendation.ToSchema())
-	}
-	if len(pathPatternRecommendations) == parsed.limit {
-		page.NextCursor = pathPatternRecommendations[len(pathPatternRecommendations)-1].Signature.String()
-	}
-	return ctx.JSON(http.StatusOK, page)
 }
 
 func (server *Server) RunRecommendationDaemon() {

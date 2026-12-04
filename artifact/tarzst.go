@@ -13,7 +13,6 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
-// WriteTarZst packs the files flat into the archive, under their base names.
 func WriteTarZst(archivePath string, filePaths []string) error {
 	out, err := os.Create(archivePath)
 	if err != nil {
@@ -64,7 +63,6 @@ func addToTar(tarWriter *tar.Writer, filePath string) error {
 	return nil
 }
 
-// UntarZst rejects entries that would end up outside of the destination, the archive may come from elsewhere.
 func UntarZst(archivePath, destination string) error {
 	file, err := os.Open(archivePath)
 	if err != nil {

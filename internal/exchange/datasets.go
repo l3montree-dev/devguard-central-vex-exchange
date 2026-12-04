@@ -15,11 +15,7 @@ import (
 	"github.com/labstack/echo/v4"
 )
 
-const (
-	MaximumPurlsPerQuery = 100_000
-	defaultPageSize      = 1000
-	maximumPageSize      = 10_000
-)
+const maximumPageSize = 10_000
 
 func datasetOfCollector(ctx echo.Context) (string, error) {
 	collector := ctx.Get("collector").(CollectorConfig)
@@ -230,82 +226,4 @@ func validDatasetStatement(dataset string, statement schemas.PathPatternVEXState
 		return database.DatasetPathPatternStatement{}, errors.New("the path pattern contains no purl")
 	}
 	return datasetStatement, nil
-}
-
-type parsedQuery struct {
-	purlsWithoutVersion []string
-	ecosystems          []string
-	after               uuid.UUID
-	limit               int
-}
-
-func parseQuery(query schemas.Query) (parsedQuery, error) {
-	if len(query.Purls) > MaximumPurlsPerQuery {
-		return parsedQuery{}, echo.NewHTTPError(http.StatusBadRequest, "too many purls")
-	}
-	parsed := parsedQuery{ecosystems: query.Ecosystems, limit: defaultPageSize}
-	if query.Limit != 0 {
-		if query.Limit < 0 || query.Limit > maximumPageSize {
-			return parsedQuery{}, echo.NewHTTPError(http.StatusBadRequest, "invalid limit")
-		}
-		parsed.limit = query.Limit
-	}
-	if query.Cursor != "" {
-		after, err := uuid.Parse(query.Cursor)
-		if err != nil {
-			return parsedQuery{}, echo.NewHTTPError(http.StatusBadRequest, "invalid cursor")
-		}
-		parsed.after = after
-	}
-
-	seen := make(map[string]struct{}, len(query.Purls))
-	for _, purl := range query.Purls {
-		_, purlWithoutVersion, _, ok := schemas.PathElement(purl).Split()
-		if _, duplicate := seen[purlWithoutVersion]; !ok || duplicate {
-			continue
-		}
-		seen[purlWithoutVersion] = struct{}{}
-		parsed.purlsWithoutVersion = append(parsed.purlsWithoutVersion, purlWithoutVersion)
-	}
-	return parsed, nil
-}
-
-// QueryDatasets godoc
-//
-//	@ID				queryDatasets
-//	@Summary		Query the statements of the datasets about purls or ecosystems
-//	@Description	Returns the dataset statements whose path pattern ends with one of the purls in any version, or with a purl of one of the ecosystems, one page at a time. The instance checks the version constraints of the path patterns itself.
-//	@Tags			datasets
-//	@Accept			json
-//	@Produce		json
-//	@Param			query	body		schemas.DatasetQuery	true	"at most 100000 purls, a page has at most 10000 statements"
-//	@Success		200		{object}	schemas.DatasetStatementPage
-//	@Failure		400		{object}	ErrorResponse
-//	@Failure		401		{object}	ErrorResponse
-//	@Security		InstanceSignature
-//	@Router			/datasets/statements/query [post]
-func (server *Server) QueryDatasets(ctx echo.Context) error {
-	var query schemas.DatasetQuery
-	if err := ctx.Bind(&query); err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body").WithInternal(err)
-	}
-	parsed, err := parseQuery(query.Query)
-	if err != nil {
-		return err
-	}
-
-	statements, err := database.QueryDatasetStatements(server.db, parsed.purlsWithoutVersion, parsed.ecosystems, query.Datasets, parsed.after, parsed.limit)
-	if err != nil {
-		slog.Error("could not query dataset statements", "err", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
-	}
-
-	page := schemas.DatasetStatementPage{Statements: make([]schemas.DatasetStatement, 0, len(statements))}
-	for _, statement := range statements {
-		page.Statements = append(page.Statements, toDatasetStatement(statement))
-	}
-	if len(statements) == parsed.limit {
-		page.NextCursor = statements[len(statements)-1].ID.String()
-	}
-	return ctx.JSON(http.StatusOK, page)
 }

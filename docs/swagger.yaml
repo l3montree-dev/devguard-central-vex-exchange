@@ -58,25 +58,9 @@ components:
           $ref: '#/components/schemas/schemas.Status'
           description: Status corresponds to the JSON schema field "status".
       type: object
-    schemas.DatasetQuery:
+    schemas.DatasetList:
       properties:
-        cursor:
-          description: next_cursor of the previous page
-          type: string
         datasets:
-          description: every dataset if empty
-          items:
-            type: string
-          type: array
-          uniqueItems: false
-        ecosystems:
-          items:
-            type: string
-          type: array
-          uniqueItems: false
-        limit:
-          type: integer
-        purls:
           items:
             type: string
           type: array
@@ -88,16 +72,6 @@ components:
           type: string
         statement:
           $ref: '#/components/schemas/schemas.PathPatternVEXStatement'
-      type: object
-    schemas.DatasetStatementPage:
-      properties:
-        next_cursor:
-          type: string
-        statements:
-          items:
-            $ref: '#/components/schemas/schemas.DatasetStatement'
-          type: array
-          uniqueItems: false
       type: object
     schemas.DatasetTimestamp:
       properties:
@@ -164,34 +138,6 @@ components:
           description: Vulnerability corresponds to the JSON schema field "vulnerability".
           type: string
       type: object
-    schemas.Query:
-      properties:
-        cursor:
-          description: next_cursor of the previous page
-          type: string
-        ecosystems:
-          items:
-            type: string
-          type: array
-          uniqueItems: false
-        limit:
-          type: integer
-        purls:
-          items:
-            type: string
-          type: array
-          uniqueItems: false
-      type: object
-    schemas.RecommendationPage:
-      properties:
-        next_cursor:
-          type: string
-        recommendations:
-          items:
-            $ref: '#/components/schemas/schemas.VEXRecommendation'
-          type: array
-          uniqueItems: false
-      type: object
     schemas.Status:
       enum:
       - affected
@@ -204,22 +150,6 @@ components:
       - StatusFixed
       - StatusNotAffected
       - StatusUnderInvestigation
-    schemas.VEXRecommendation:
-      properties:
-        cel_statement:
-          $ref: '#/components/schemas/schemas.CELVEXStatement'
-          description: CELStatement corresponds to the JSON schema field "cel_statement".
-        confidence:
-          description: |-
-            How confident the exchange is in the statement, from 0 to 1. It grows with the
-            voting weight supporting the statement and its share of the total weight.
-          type: number
-        path_pattern_statement:
-          $ref: '#/components/schemas/schemas.PathPatternVEXStatement'
-          description: |-
-            PathPatternStatement corresponds to the JSON schema field
-            "path_pattern_statement".
-      type: object
     schemas.VEXSubmission:
       properties:
         cel_statements:
@@ -252,12 +182,208 @@ externalDocs:
   url: ""
 info:
   description: DevGuard instances submit their VEX statements and fetch the recommendations
-    the exchange votes from them. Collectors publish the statements of upstream datasets,
-    which instances query by purl.
+    the exchange votes from them. Collectors publish the statements of upstream datasets.
+    The exchange packs the datasets and the recommendations into archives every 12
+    hours, which instances download.
   title: Exploitability Exchange
   version: "1.0"
 openapi: 3.1.0
 paths:
+  /artifacts/datasets:
+    get:
+      description: Returns the datasets the exchange publishes an archive of. The
+        archives are updated every 12 hours.
+      operationId: listDatasetArchives
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/schemas.DatasetList'
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/exchange.ErrorResponse'
+          description: Unauthorized
+      security:
+      - InstanceSignature: []
+      summary: List the datasets with an archive
+      tags:
+      - artifacts
+  /artifacts/datasets/{dataset}:
+    get:
+      description: A tar.zst archive with the statements of the dataset as gob stream
+        and an integrity file. The ETag is the sha256 of the archive, it only changes
+        with the content. If the exchange signs its archives, the signature is in
+        the X-Artifact-Signature header.
+      operationId: getDatasetArchive
+      parameters:
+      - description: dataset
+        in: path
+        name: dataset
+        required: true
+        schema:
+          type: string
+      - description: ETag of the archive the instance has
+        in: header
+        name: If-None-Match
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/zstd:
+              schema:
+                type: string
+          description: the archive
+          headers:
+            ETag:
+              description: quoted sha256 of the archive
+              schema:
+                type: string
+            X-Artifact-Signature:
+              description: base64 ECDSA signature of the archive
+              schema:
+                type: string
+        "304":
+          description: Not Modified
+        "401":
+          description: unknown instance or invalid signature
+        "404":
+          description: no archive of the dataset
+      security:
+      - InstanceSignature: []
+      summary: Download the archive of a dataset
+      tags:
+      - artifacts
+  /artifacts/datasets/{dataset}/diff:
+    get:
+      description: A tar.zst archive with the upserted statements and the keys of
+        the deleted ones as gob streams and an integrity file covering the complete
+        current version. It only exists for the previous version, for any other version
+        the instance downloads the complete archive. The ETag is the version the instance
+        reaches by applying it.
+      operationId: getDatasetDiff
+      parameters:
+      - description: dataset
+        in: path
+        name: dataset
+        required: true
+        schema:
+          type: string
+      - description: ETag of the archive the instance has, without quotes
+        in: query
+        name: from
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/zstd:
+              schema:
+                type: string
+          description: the archive
+          headers:
+            ETag:
+              description: quoted sha256 of the current archive
+              schema:
+                type: string
+            X-Artifact-Signature:
+              description: base64 ECDSA signature of the diff
+              schema:
+                type: string
+        "401":
+          description: unknown instance or invalid signature
+        "404":
+          description: no diff from this version, download the complete archive
+      security:
+      - InstanceSignature: []
+      summary: Download the changes of a dataset since its previous archive
+      tags:
+      - artifacts
+  /artifacts/recommendations:
+    get:
+      description: A tar.zst archive with all recommendations as gob stream and an
+        integrity file. The ETag is the sha256 of the archive, it only changes with
+        the content. If the exchange signs its archives, the signature is in the X-Artifact-Signature
+        header.
+      operationId: getRecommendationsArchive
+      parameters:
+      - description: ETag of the archive the instance has
+        in: header
+        name: If-None-Match
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/zstd:
+              schema:
+                type: string
+          description: the archive
+          headers:
+            ETag:
+              description: quoted sha256 of the archive
+              schema:
+                type: string
+            X-Artifact-Signature:
+              description: base64 ECDSA signature of the archive
+              schema:
+                type: string
+        "304":
+          description: Not Modified
+        "401":
+          description: unknown instance or invalid signature
+        "404":
+          description: no archive published yet
+      security:
+      - InstanceSignature: []
+      summary: Download the archive of the recommendations
+      tags:
+      - artifacts
+  /artifacts/recommendations/diff:
+    get:
+      description: A tar.zst archive with the upserted recommendations and the keys
+        of the deleted ones as gob streams and an integrity file covering the complete
+        current version. It only exists for the previous version, for any other version
+        the instance downloads the complete archive. The ETag is the version the instance
+        reaches by applying it.
+      operationId: getRecommendationsDiff
+      parameters:
+      - description: ETag of the archive the instance has, without quotes
+        in: query
+        name: from
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/zstd:
+              schema:
+                type: string
+          description: the archive
+          headers:
+            ETag:
+              description: quoted sha256 of the current archive
+              schema:
+                type: string
+            X-Artifact-Signature:
+              description: base64 ECDSA signature of the diff
+              schema:
+                type: string
+        "401":
+          description: unknown instance or invalid signature
+        "404":
+          description: no diff from this version, download the complete archive
+      security:
+      - InstanceSignature: []
+      summary: Download the changes of the recommendations since their previous archive
+      tags:
+      - artifacts
   /datasets/{dataset}/statements:
     post:
       description: Normalizes the statements and stores them in one transaction. A
@@ -482,46 +608,6 @@ paths:
         in time
       tags:
       - datasets
-  /datasets/statements/query:
-    post:
-      description: Returns the dataset statements whose path pattern ends with one
-        of the purls in any version, or with a purl of one of the ecosystems, one
-        page at a time. The instance checks the version constraints of the path patterns
-        itself.
-      operationId: queryDatasets
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/schemas.DatasetQuery'
-              description: at most 100000 purls, a page has at most 10000 statements
-              summary: query
-        description: at most 100000 purls, a page has at most 10000 statements
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/schemas.DatasetStatementPage'
-          description: OK
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/exchange.ErrorResponse'
-          description: Bad Request
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/exchange.ErrorResponse'
-          description: Unauthorized
-      security:
-      - InstanceSignature: []
-      summary: Query the statements of the datasets about purls or ecosystems
-      tags:
-      - datasets
   /instances/register:
     post:
       description: Registers the public key of an instance. The request has to be
@@ -556,48 +642,6 @@ paths:
       summary: Register an instance
       tags:
       - instances
-  /recommendations/query:
-    post:
-      description: Returns the path pattern recommendations whose path pattern ends
-        with one of the purls in any version, or with a purl of one of the ecosystems,
-        one page at a time. CEL recommendations cannot be matched by purl, all of
-        them are on the first page. The instance checks the version constraints of
-        the path patterns itself.
-      operationId: queryRecommendations
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/schemas.Query'
-              description: at most 100000 purls, a page has at most 10000 path pattern
-                recommendations
-              summary: query
-        description: at most 100000 purls, a page has at most 10000 path pattern recommendations
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/schemas.RecommendationPage'
-          description: OK
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/exchange.ErrorResponse'
-          description: Bad Request
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/exchange.ErrorResponse'
-          description: Unauthorized
-      security:
-      - InstanceSignature: []
-      summary: Query the recommendations about purls or ecosystems
-      tags:
-      - recommendations
   /vex-statements:
     post:
       description: Replaces the statements of the instance with the submitted ones.
