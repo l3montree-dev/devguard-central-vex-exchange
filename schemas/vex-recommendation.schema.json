@@ -4,7 +4,7 @@
   "title": "VEX recommendation",
   "description": "The output of the exchange: one statement the instances voted for, together with the confidence in it. It carries either a path pattern VEX statement or a CEL VEX statement.",
   "type": "object",
-  "required": ["confidence_score"],
+  "required": ["confidence"],
   "additionalProperties": false,
   "properties": {
     "path_pattern_statement": {
@@ -13,7 +13,7 @@
     "cel_statement": {
       "$ref": "cel-vex-statement.schema.json"
     },
-    "confidence_score": {
+    "confidence": {
       "description": "How confident the exchange is in the statement, from 0 to 1. It grows with the voting weight supporting the statement and its share of the total weight.",
       "type": "number",
       "minimum": 0,
@@ -33,7 +33,7 @@
         "action_statement": "Upgrade to 2.3.1 or later.",
         "import_time": "2026-12-02T13:00:00Z"
       },
-      "confidence_score": 0.82
+      "confidence": 0.82
     }
   ]
 }

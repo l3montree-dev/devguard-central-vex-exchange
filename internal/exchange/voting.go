@@ -44,14 +44,14 @@ func (server *Server) UpdateRecommendations() error {
 				Signature:               winningVote.Signature,
 				PurlIndex:               purlIndex,
 				PathPatternVEXStatement: winningVote.PathPatternVEXStatement,
-				ConfidenceScore:         confidenceScore,
+				Confidence:              confidenceScore,
 			}
 		})
 		celRecommendations := voteOnCandidates(celStatements, eligibleInstances, lostVotingsPerInstance, func(winningVote database.CrowdsourcedCELStatement, confidenceScore float64) database.CELRecommendation {
 			return database.CELRecommendation{
 				Signature:       winningVote.Signature,
 				CELVEXStatement: winningVote.CELVEXStatement,
-				ConfidenceScore: confidenceScore,
+				Confidence:      confidenceScore,
 			}
 		})
 

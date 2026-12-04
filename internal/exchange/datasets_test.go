@@ -96,10 +96,13 @@ func TestCreateDatasetStatement_UpdatesTheStatementWithTheSameVulnerabilityAndPa
 
 func TestCreateDatasetStatement_RejectsInvalidStatements(t *testing.T) {
 	e, db := setupDatasetRoutes(t)
+	tooConfident := rancherStatement("CVE-2026-1001", "pkg:npm/lib@1.0.0")
+	tooConfident.Confidence = new(1.5)
 	for name, statement := range map[string]schemas.PathPatternVEXStatement{
 		"purl without version":  rancherStatement("CVE-2026-1001", "pkg:golang/lambda-time", "*"),
 		"pattern without purl":  rancherStatement("CVE-2026-1001", "*"),
 		"missing justification": {Vulnerability: "CVE-2026-1001", PathPattern: schemas.PathPattern{"pkg:npm/lib@1.0.0"}, Status: schemas.StatusNotAffected},
+		"confidence above 1":    tooConfident,
 	} {
 		t.Run(name, func(t *testing.T) {
 			body, _ := json.Marshal([]schemas.PathPatternVEXStatement{rancherStatement("CVE-2026-1002", "pkg:npm/lib@1.0.0"), statement})
@@ -108,6 +111,17 @@ func TestCreateDatasetStatement_RejectsInvalidStatements(t *testing.T) {
 			assert.Empty(t, storedDatasetStatements(t, db), "a request with an invalid statement stores nothing")
 		})
 	}
+}
+
+func TestCreateDatasetStatements_KeepsTheConfidenceOfTheStatement(t *testing.T) {
+	e, db := setupDatasetRoutes(t)
+	statement := rancherStatement("CVE-2026-1001", "pkg:npm/lib@1.0.0")
+	statement.Confidence = new(0.8)
+
+	created := createDatasetStatement(t, e, "rancher", statement)
+
+	assert.Equal(t, new(0.8), created.Statement.Confidence)
+	assert.Equal(t, new(0.8), storedDatasetStatements(t, db)[0].Confidence)
 }
 
 func TestCreateDatasetStatements_StatementsThatAreEqualAfterTheNormalizationAreStoredOnce(t *testing.T) {

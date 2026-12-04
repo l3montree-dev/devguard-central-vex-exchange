@@ -242,7 +242,7 @@ func TestUpdateRecommendations_ReplacesPreviousRecommendations(t *testing.T) {
 	stale := database.CELRecommendation{
 		Signature:       uuid.New(),
 		CELVEXStatement: schemas.CELVEXStatement{CELExpression: testExpression("CVE-stale"), Status: testAssessmentPrimary},
-		ConfidenceScore: 0.5,
+		Confidence:      0.5,
 	}
 	require.NoError(t, db.Create(&stale).Error)
 
@@ -357,7 +357,7 @@ func TestUpdateRecommendations_StoresConfidenceScore(t *testing.T) {
 
 		recommendation, ok := findRecommendation(getRecommendations(t, db), expression)
 		require.True(t, ok)
-		assert.InDelta(t, 0.4, recommendation.ConfidenceScore, 1e-9)
+		assert.InDelta(t, 0.4, recommendation.Confidence, 1e-9)
 	})
 
 	t.Run("contested vote", func(t *testing.T) {
@@ -370,7 +370,7 @@ func TestUpdateRecommendations_StoresConfidenceScore(t *testing.T) {
 
 		recommendation, ok := findRecommendation(getRecommendations(t, db), expression)
 		require.True(t, ok)
-		assert.InDelta(t, 0.1125, recommendation.ConfidenceScore, 1e-9)
+		assert.InDelta(t, 0.1125, recommendation.Confidence, 1e-9)
 	})
 
 	t.Run("only eligible instances count towards the supporting weight", func(t *testing.T) {
@@ -383,7 +383,7 @@ func TestUpdateRecommendations_StoresConfidenceScore(t *testing.T) {
 
 		recommendation, ok := findRecommendation(getRecommendations(t, db), expression)
 		require.True(t, ok)
-		assert.InDelta(t, 0.24, recommendation.ConfidenceScore, 1e-9)
+		assert.InDelta(t, 0.24, recommendation.Confidence, 1e-9)
 	})
 }
 

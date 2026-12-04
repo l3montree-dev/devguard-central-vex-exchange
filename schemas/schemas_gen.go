@@ -72,6 +72,11 @@ type PathPatternVEXStatement struct {
 	// What consumers of an affected product should do.
 	ActionStatement *string `json:"action_statement,omitempty,omitzero" yaml:"action_statement,omitempty" mapstructure:"action_statement,omitempty"`
 
+	// How likely the statement is true, from 0 to 1, e.g. the result of a
+	// reachability analysis. A statement without confidence is authoritative, like
+	// the VEX of a vendor.
+	Confidence *float64 `json:"confidence,omitempty,omitzero" yaml:"confidence,omitempty" mapstructure:"confidence,omitempty"`
+
 	// The upstream dataset the statement was taken from. Missing for statements of
 	// DevGuard instances.
 	Dataset *string `json:"dataset,omitempty,omitzero" yaml:"dataset,omitempty" mapstructure:"dataset,omitempty"`
@@ -117,7 +122,7 @@ type VEXRecommendation struct {
 
 	// How confident the exchange is in the statement, from 0 to 1. It grows with the
 	// voting weight supporting the statement and its share of the total weight.
-	ConfidenceScore float64 `json:"confidence_score" yaml:"confidence_score" mapstructure:"confidence_score"`
+	Confidence float64 `json:"confidence" yaml:"confidence" mapstructure:"confidence"`
 
 	// PathPatternStatement corresponds to the JSON schema field
 	// "path_pattern_statement".

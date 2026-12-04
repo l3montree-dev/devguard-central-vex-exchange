@@ -107,14 +107,15 @@ type PathPatternRecommendation struct {
 
 	schemas.PathPatternVEXStatement
 
-	ConfidenceScore float64 `gorm:"not null"`
-	UpdatedAt       time.Time
+	// the result of the vote, the statement has a confidence column of its own
+	Confidence float64 `gorm:"column:confidence_score;not null"`
+	UpdatedAt  time.Time
 }
 
 func (recommendation PathPatternRecommendation) ToSchema() schemas.VEXRecommendation {
 	return schemas.VEXRecommendation{
 		PathPatternStatement: &recommendation.PathPatternVEXStatement,
-		ConfidenceScore:      recommendation.ConfidenceScore,
+		Confidence:           recommendation.Confidence,
 	}
 }
 
@@ -123,14 +124,15 @@ type CELRecommendation struct {
 
 	schemas.CELVEXStatement
 
-	ConfidenceScore float64 `gorm:"not null"`
-	UpdatedAt       time.Time
+	// the result of the vote
+	Confidence float64 `gorm:"column:confidence_score;not null"`
+	UpdatedAt  time.Time
 }
 
 func (recommendation CELRecommendation) ToSchema() schemas.VEXRecommendation {
 	return schemas.VEXRecommendation{
-		CELStatement:    &recommendation.CELVEXStatement,
-		ConfidenceScore: recommendation.ConfidenceScore,
+		CELStatement: &recommendation.CELVEXStatement,
+		Confidence:   recommendation.Confidence,
 	}
 }
 

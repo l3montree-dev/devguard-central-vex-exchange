@@ -123,6 +123,12 @@ components:
         action_statement:
           description: What consumers of an affected product should do.
           type: string
+        confidence:
+          description: |-
+            How likely the statement is true, from 0 to 1, e.g. the result of a
+            reachability analysis. A statement without confidence is authoritative, like
+            the VEX of a vendor.
+          type: number
         dataset:
           description: |-
             The upstream dataset the statement was taken from. Missing for statements of
@@ -203,7 +209,7 @@ components:
         cel_statement:
           $ref: '#/components/schemas/schemas.CELVEXStatement'
           description: CELStatement corresponds to the JSON schema field "cel_statement".
-        confidence_score:
+        confidence:
           description: |-
             How confident the exchange is in the statement, from 0 to 1. It grows with the
             voting weight supporting the statement and its share of the total weight.

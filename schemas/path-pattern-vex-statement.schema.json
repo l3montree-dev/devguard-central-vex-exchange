@@ -45,6 +45,12 @@
       "description": "When the source issued or last changed the statement. Collectors only send the statements of a dataset that are not older than its latest timestamp.",
       "type": "string",
       "format": "date-time"
+    },
+    "confidence": {
+      "description": "How likely the statement is true, from 0 to 1, e.g. the result of a reachability analysis. A statement without confidence is authoritative, like the VEX of a vendor.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
     }
   },
   "if": {
