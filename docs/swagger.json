@@ -232,7 +232,7 @@
         }
     },
     "info": {
-        "description": "DevGuard instances submit their VEX statements, the exchange votes on them and publishes the result as the dataset crowdsourced. Collectors publish the statements of upstream datasets. The exchange packs every dataset into an archive every 12 hours, which instances download.",
+        "description": "DevGuard instances submit their VEX statements, the exchange votes on them and publishes the result as the dataset global-crowdsourced-vexing. Collectors publish the statements of upstream datasets. The exchange packs every dataset into an archive every 12 hours, which instances download.",
         "title": "Exploitability Exchange",
         "version": "1.0"
     },
@@ -280,7 +280,7 @@
         },
         "/artifacts/datasets/{dataset}": {
             "get": {
-                "description": "A tar.zst archive with the path pattern and the CEL statements of the dataset as gob streams and an integrity file. The dataset crowdsourced holds the statements the instances voted for, with the result of the vote as confidence. The ETag is the sha256 of the archive, it only changes with the content. If the exchange signs its archives, the signature is in the X-Artifact-Signature header.",
+                "description": "A tar.zst archive with the path pattern and the CEL statements of the dataset as gob streams and an integrity file. The dataset global-crowdsourced-vexing holds the statements the instances voted for, with the result of the vote as confidence. The ETag is the sha256 of the archive, it only changes with the content. If the exchange signs its archives, the signature is in the X-Artifact-Signature header.",
                 "operationId": "getDatasetArchive",
                 "parameters": [
                     {

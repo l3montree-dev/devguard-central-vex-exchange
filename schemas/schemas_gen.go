@@ -24,8 +24,9 @@ type CELVEXStatement struct {
 	// differing in the order of && and || operands are the same.
 	CELExpression string `json:"cel_expression" yaml:"cel_expression" mapstructure:"cel_expression"`
 
-	// How likely the statement is true, from 0 to 1. In the crowdsourced dataset the
-	// result of the vote. A statement without confidence is authoritative.
+	// How likely the statement is true, from 0 to 1. In the dataset
+	// global-crowdsourced-vexing the result of the vote. A statement without
+	// confidence is authoritative.
 	Confidence *float64 `json:"confidence,omitempty,omitzero" yaml:"confidence,omitempty" mapstructure:"confidence,omitempty"`
 
 	// ImpactStatement corresponds to the JSON schema field "impact_statement".
@@ -77,8 +78,9 @@ type PathPatternVEXStatement struct {
 	ActionStatement *string `json:"action_statement,omitempty,omitzero" yaml:"action_statement,omitempty" mapstructure:"action_statement,omitempty"`
 
 	// How likely the statement is true, from 0 to 1, e.g. the result of a
-	// reachability analysis or, in the crowdsourced dataset, of the vote. A statement
-	// without confidence is authoritative, like the VEX of a vendor.
+	// reachability analysis or, in the dataset global-crowdsourced-vexing, of the
+	// vote. A statement without confidence is authoritative, like the VEX of a
+	// vendor.
 	Confidence *float64 `json:"confidence,omitempty,omitzero" yaml:"confidence,omitempty" mapstructure:"confidence,omitempty"`
 
 	// The upstream dataset the statement was taken from. Missing for statements of

@@ -59,8 +59,8 @@ func (config Config) validate() error {
 		if len(collector.Datasets) == 0 {
 			return fmt.Errorf("collector %s has no datasets", collector.ID)
 		}
-		if slices.Contains(collector.Datasets, artifact.CrowdsourcedDataset) {
-			return fmt.Errorf("collector %s may not publish the dataset %s, the exchange publishes it", collector.ID, artifact.CrowdsourcedDataset)
+		if slices.Contains(collector.Datasets, artifact.GlobalCrowdsourcedVexingDataset) {
+			return fmt.Errorf("collector %s may not publish the dataset %s, the exchange publishes it", collector.ID, artifact.GlobalCrowdsourcedVexingDataset)
 		}
 	}
 	return nil

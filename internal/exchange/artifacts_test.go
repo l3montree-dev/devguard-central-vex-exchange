@@ -143,20 +143,20 @@ func TestPublishArtifacts_WritesTheDiffToThePreviousVersion(t *testing.T) {
 func TestPublishArtifacts_PublishesTheCELStatementsOfADataset(t *testing.T) {
 	server, _, db := setupArtifactServer(t, nil)
 	statement := rancherStatement("CVE-2026-1001", "pkg:npm/lib@1.0.0")
-	statement.Dataset = new(artifact.CrowdsourcedDataset)
+	statement.Dataset = new(artifact.GlobalCrowdsourcedVexingDataset)
 	statement.Confidence = new(0.5)
 	pathPatternStatement, ok := database.NewDatasetPathPatternStatement(statement)
 	require.True(t, ok)
 	require.NoError(t, db.Create(&pathPatternStatement).Error)
-	celStatement := database.NewDatasetCELStatement(artifact.CrowdsourcedDataset, schemas.CELVEXStatement{CELExpression: testExpression("CVE-2026-1002"), Status: schemas.StatusAffected, ActionStatement: new("update"), Confidence: new(0.25)})
+	celStatement := database.NewDatasetCELStatement(artifact.GlobalCrowdsourcedVexingDataset, schemas.CELVEXStatement{CELExpression: testExpression("CVE-2026-1002"), Status: schemas.StatusAffected, ActionStatement: new("update"), Confidence: new(0.25)})
 	require.NoError(t, db.Create(&celStatement).Error)
 
 	require.NoError(t, server.PublishArtifacts())
 
-	dir, integrity := extractArchive(t, server.archivePath("datasets/crowdsourced"))
+	dir, integrity := extractArchive(t, server.archivePath("datasets/"+artifact.GlobalCrowdsourcedVexingDataset))
 	statements := readGobFile[schemas.PathPatternVEXStatement](t, dir, integrity, artifact.DatasetStatementsFile)
 	require.Len(t, statements, 1)
-	assert.Equal(t, artifact.CrowdsourcedDataset, *statements[0].Dataset)
+	assert.Equal(t, artifact.GlobalCrowdsourcedVexingDataset, *statements[0].Dataset)
 	assert.InDelta(t, 0.5, *statements[0].Confidence, 1e-9)
 	celStatements := readGobFile[schemas.CELVEXStatement](t, dir, integrity, artifact.CELStatementsFile)
 	require.Len(t, celStatements, 1)
@@ -166,7 +166,7 @@ func TestPublishArtifacts_PublishesTheCELStatementsOfADataset(t *testing.T) {
 	require.NoError(t, db.Model(&celStatement).Update("confidence", 0.75).Error)
 	require.NoError(t, server.PublishArtifacts())
 
-	dir, integrity = extractArchive(t, server.diffPath("datasets/crowdsourced"))
+	dir, integrity = extractArchive(t, server.diffPath("datasets/"+artifact.GlobalCrowdsourcedVexingDataset))
 	assert.Empty(t, readGobFile[schemas.PathPatternVEXStatement](t, dir, integrity, artifact.UpsertedFile))
 	upsertedCEL := readGobFile[schemas.CELVEXStatement](t, dir, integrity, artifact.UpsertedCELFile)
 	require.Len(t, upsertedCEL, 1)
@@ -267,7 +267,7 @@ func TestGetDatasetDiff(t *testing.T) {
 	require.Equal(t, http.StatusOK, response.StatusCode)
 	assert.Equal(t, `"`+fileVersion(t, server.archivePath("datasets/rancher"))+`"`, response.Header.Get("ETag"), "the version the instance reaches")
 
-	for _, path := range []string{"/artifacts/datasets/rancher/diff?from=other", "/artifacts/datasets/rancher/diff", "/artifacts/datasets/crowdsourced/diff?from=" + previousVersion} {
+	for _, path := range []string{"/artifacts/datasets/rancher/diff?from=other", "/artifacts/datasets/rancher/diff", "/artifacts/datasets/"+artifact.GlobalCrowdsourcedVexingDataset+"/diff?from=" + previousVersion} {
 		assert.Equal(t, http.StatusNotFound, get(path, nil).StatusCode, path)
 	}
 }

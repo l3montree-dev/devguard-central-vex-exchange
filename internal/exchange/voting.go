@@ -40,17 +40,17 @@ func (server *Server) UpdateRecommendations() error {
 		lostVotingsPerInstance := make(map[uuid.UUID]int)
 		pathPatternRecommendations := voteOnCandidates(pathPatternStatements, eligibleInstances, lostVotingsPerInstance, func(winningVote database.CrowdsourcedPathPatternStatement, confidence float64) (database.DatasetPathPatternStatement, bool) {
 			statement := winningVote.PathPatternVEXStatement
-			statement.Dataset = new(artifact.CrowdsourcedDataset)
+			statement.Dataset = new(artifact.GlobalCrowdsourcedVexingDataset)
 			statement.Confidence = &confidence
 			return database.NewDatasetPathPatternStatement(statement)
 		})
 		celRecommendations := voteOnCandidates(celStatements, eligibleInstances, lostVotingsPerInstance, func(winningVote database.CrowdsourcedCELStatement, confidence float64) (database.DatasetCELStatement, bool) {
 			statement := winningVote.CELVEXStatement
 			statement.Confidence = &confidence
-			return database.NewDatasetCELStatement(artifact.CrowdsourcedDataset, statement), true
+			return database.NewDatasetCELStatement(artifact.GlobalCrowdsourcedVexingDataset, statement), true
 		})
 
-		if err := database.ReplaceDatasetStatements(tx, artifact.CrowdsourcedDataset, pathPatternRecommendations, celRecommendations); err != nil {
+		if err := database.ReplaceDatasetStatements(tx, artifact.GlobalCrowdsourcedVexingDataset, pathPatternRecommendations, celRecommendations); err != nil {
 			return err
 		}
 

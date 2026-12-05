@@ -433,7 +433,7 @@ func (server *Server) ListDatasetArchives(ctx echo.Context) error {
 //
 //	@ID				getDatasetArchive
 //	@Summary		Download the archive of a dataset
-//	@Description	A tar.zst archive with the path pattern and the CEL statements of the dataset as gob streams and an integrity file. The dataset crowdsourced holds the statements the instances voted for, with the result of the vote as confidence. The ETag is the sha256 of the archive, it only changes with the content. If the exchange signs its archives, the signature is in the X-Artifact-Signature header.
+//	@Description	A tar.zst archive with the path pattern and the CEL statements of the dataset as gob streams and an integrity file. The dataset global-crowdsourced-vexing holds the statements the instances voted for, with the result of the vote as confidence. The ETag is the sha256 of the archive, it only changes with the content. If the exchange signs its archives, the signature is in the X-Artifact-Signature header.
 //	@Tags			artifacts
 //	@Produce		application/zstd
 //	@Param			dataset			path		string	true	"dataset"

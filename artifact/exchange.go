@@ -17,7 +17,7 @@ const (
 	CELStatementsTable = "cel_statements"
 
 	// published by the exchange from the votes of the instances, no collector may publish it
-	CrowdsourcedDataset = "crowdsourced"
+	GlobalCrowdsourcedVexingDataset = "global-crowdsourced-vexing"
 
 	SignatureHeader = "X-Artifact-Signature"
 )

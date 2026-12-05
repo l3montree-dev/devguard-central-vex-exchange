@@ -133,7 +133,7 @@ func DatasetsWithStatements(db *gorm.DB) ([]string, error) {
 	return datasets, err
 }
 
-// in one snapshot, a vote replaces both tables of the dataset crowdsourced at once. FindInBatches orders by id, so
+// in one snapshot, a vote replaces both tables of the dataset global-crowdsourced-vexing at once. FindInBatches orders by id, so
 // the same statements always end up in the same archive.
 func GetDatasetStatements(db *gorm.DB, dataset string) ([]schemas.PathPatternVEXStatement, []schemas.CELVEXStatement, error) {
 	var statements []schemas.PathPatternVEXStatement

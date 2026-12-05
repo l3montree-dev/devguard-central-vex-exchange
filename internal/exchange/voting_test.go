@@ -78,9 +78,9 @@ type recommendation struct {
 func getRecommendations(t *testing.T, db *gorm.DB) []recommendation {
 	t.Helper()
 	var pathPatternStatements []database.DatasetPathPatternStatement
-	require.NoError(t, db.Where("dataset = ?", artifact.CrowdsourcedDataset).Find(&pathPatternStatements).Error)
+	require.NoError(t, db.Where("dataset = ?", artifact.GlobalCrowdsourcedVexingDataset).Find(&pathPatternStatements).Error)
 	var celStatements []database.DatasetCELStatement
-	require.NoError(t, db.Where("dataset = ?", artifact.CrowdsourcedDataset).Find(&celStatements).Error)
+	require.NoError(t, db.Where("dataset = ?", artifact.GlobalCrowdsourcedVexingDataset).Find(&celStatements).Error)
 
 	var recommendations []recommendation
 	for _, statement := range pathPatternStatements {
@@ -246,7 +246,7 @@ func TestUpdateRecommendations_GroupsPathPatternStatementsByVulnerabilityAndPatt
 
 func TestUpdateRecommendations_ReplacesPreviousRecommendations(t *testing.T) {
 	server, db := setupServer(t)
-	stale := database.NewDatasetCELStatement(artifact.CrowdsourcedDataset, schemas.CELVEXStatement{CELExpression: testExpression("CVE-stale"), Status: testAssessmentPrimary, Confidence: new(0.5)})
+	stale := database.NewDatasetCELStatement(artifact.GlobalCrowdsourcedVexingDataset, schemas.CELVEXStatement{CELExpression: testExpression("CVE-stale"), Status: testAssessmentPrimary, Confidence: new(0.5)})
 	require.NoError(t, db.Create(&stale).Error)
 
 	expression := testExpression("CVE-2025-0003")

@@ -38,7 +38,7 @@
       "format": "date-time"
     },
     "confidence": {
-      "description": "How likely the statement is true, from 0 to 1. In the crowdsourced dataset the result of the vote. A statement without confidence is authoritative.",
+      "description": "How likely the statement is true, from 0 to 1. In the dataset global-crowdsourced-vexing the result of the vote. A statement without confidence is authoritative.",
       "type": "number",
       "minimum": 0,
       "maximum": 1

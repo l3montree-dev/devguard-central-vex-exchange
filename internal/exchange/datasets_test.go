@@ -254,7 +254,7 @@ func TestLoadConfig(t *testing.T) {
 		"no datasets":          "collectors:\n  - id: collector\n    secret: " + testCollectorSecret + "\n",
 		"duplicate id":         "collectors:\n  - {id: a, secret: " + testCollectorSecret + ", datasets: [x]}\n  - {id: a, secret: " + testCollectorSecret + ", datasets: [y]}\n",
 		"collector without id": "collectors:\n  - secret: " + testCollectorSecret + "\n    datasets: [rancher]\n",
-		"crowdsourced dataset": "collectors:\n  - id: collector\n    secret: " + testCollectorSecret + "\n    datasets: [crowdsourced]\n",
+		"global crowdsourced vexing dataset": "collectors:\n  - id: collector\n    secret: " + testCollectorSecret + "\n    datasets: [global-crowdsourced-vexing]\n",
 	}
 	for name, content := range invalid {
 		t.Run(name, func(t *testing.T) {
