@@ -11,10 +11,13 @@ import (
 
 const (
 	DatasetStatementsFile = "statements.gob"
-	RecommendationsFile   = "recommendations.gob"
+	CELStatementsFile     = "cel_statements.gob"
 
-	StatementsTable      = "statements"
-	RecommendationsTable = "recommendations"
+	StatementsTable    = "statements"
+	CELStatementsTable = "cel_statements"
+
+	// published by the exchange from the votes of the instances, no collector may publish it
+	CrowdsourcedDataset = "crowdsourced"
 
 	SignatureHeader = "X-Artifact-Signature"
 )
@@ -27,21 +30,14 @@ func StatementsIntegrity(statements []schemas.PathPatternVEXStatement) TableInte
 	return tableIntegrity(StatementsTable, hashes)
 }
 
-func RecommendationsIntegrity(recommendations []schemas.VEXRecommendation) TableIntegrity {
-	hashes := make([][32]byte, len(recommendations))
-	for i, recommendation := range recommendations {
-		if recommendation.PathPatternStatement != nil {
-			recommendation.PathPatternStatement = new(canonicalStatement(*recommendation.PathPatternStatement))
-		}
-		if recommendation.CELStatement != nil {
-			statement := *recommendation.CELStatement
-			statement.ImportTime = time.Time{}
-			recommendation.CELStatement = &statement
-		}
-		recommendation.Confidence = float64(float32(recommendation.Confidence))
-		hashes[i] = rowHash(recommendation)
+func CELStatementsIntegrity(statements []schemas.CELVEXStatement) TableIntegrity {
+	hashes := make([][32]byte, len(statements))
+	for i, statement := range statements {
+		statement.ImportTime = time.Time{}
+		statement.Confidence = canonicalConfidence(statement.Confidence)
+		hashes[i] = rowHash(statement)
 	}
-	return tableIntegrity(RecommendationsTable, hashes)
+	return tableIntegrity(CELStatementsTable, hashes)
 }
 
 // the importer reads the statements back from its database, which may store times in microseconds and the
@@ -51,10 +47,15 @@ func canonicalStatement(statement schemas.PathPatternVEXStatement) schemas.PathP
 	if statement.Timestamp != nil {
 		statement.Timestamp = new(canonicalTime(*statement.Timestamp))
 	}
-	if statement.Confidence != nil {
-		statement.Confidence = new(float64(float32(*statement.Confidence)))
-	}
+	statement.Confidence = canonicalConfidence(statement.Confidence)
 	return statement
+}
+
+func canonicalConfidence(confidence *float64) *float64 {
+	if confidence == nil {
+		return nil
+	}
+	return new(float64(float32(*confidence)))
 }
 
 func canonicalTime(t time.Time) time.Time {

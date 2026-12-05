@@ -1,6 +1,6 @@
 // @title			Exploitability Exchange
 // @version		1.0
-// @description	DevGuard instances submit their VEX statements and fetch the recommendations the exchange votes from them. Collectors publish the statements of upstream datasets. The exchange packs the datasets and the recommendations into archives every 12 hours, which instances download.
+// @description	DevGuard instances submit their VEX statements, the exchange votes on them and publishes the result as the dataset crowdsourced. Collectors publish the statements of upstream datasets. The exchange packs every dataset into an archive every 12 hours, which instances download.
 package main
 
 // every security scheme needs its own comment block, swag names all schemes of a block after the first one

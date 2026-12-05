@@ -43,6 +43,11 @@ components:
             Statements are identified by the normalized expression, so expressions only
             differing in the order of && and || operands are the same.
           type: string
+        confidence:
+          description: |-
+            How likely the statement is true, from 0 to 1. In the crowdsourced dataset the
+            result of the vote. A statement without confidence is authoritative.
+          type: number
         impact_statement:
           description: ImpactStatement corresponds to the JSON schema field "impact_statement".
           type: string
@@ -100,8 +105,8 @@ components:
         confidence:
           description: |-
             How likely the statement is true, from 0 to 1, e.g. the result of a
-            reachability analysis. A statement without confidence is authoritative, like
-            the VEX of a vendor.
+            reachability analysis or, in the crowdsourced dataset, of the vote. A statement
+            without confidence is authoritative, like the VEX of a vendor.
           type: number
         dataset:
           description: |-
@@ -181,10 +186,10 @@ externalDocs:
   description: ""
   url: ""
 info:
-  description: DevGuard instances submit their VEX statements and fetch the recommendations
-    the exchange votes from them. Collectors publish the statements of upstream datasets.
-    The exchange packs the datasets and the recommendations into archives every 12
-    hours, which instances download.
+  description: DevGuard instances submit their VEX statements, the exchange votes
+    on them and publishes the result as the dataset crowdsourced. Collectors publish
+    the statements of upstream datasets. The exchange packs every dataset into an
+    archive every 12 hours, which instances download.
   title: Exploitability Exchange
   version: "1.0"
 openapi: 3.1.0
@@ -214,10 +219,12 @@ paths:
       - artifacts
   /artifacts/datasets/{dataset}:
     get:
-      description: A tar.zst archive with the statements of the dataset as gob stream
-        and an integrity file. The ETag is the sha256 of the archive, it only changes
-        with the content. If the exchange signs its archives, the signature is in
-        the X-Artifact-Signature header.
+      description: A tar.zst archive with the path pattern and the CEL statements
+        of the dataset as gob streams and an integrity file. The dataset crowdsourced
+        holds the statements the instances voted for, with the result of the vote
+        as confidence. The ETag is the sha256 of the archive, it only changes with
+        the content. If the exchange signs its archives, the signature is in the X-Artifact-Signature
+        header.
       operationId: getDatasetArchive
       parameters:
       - description: dataset
@@ -260,11 +267,11 @@ paths:
       - artifacts
   /artifacts/datasets/{dataset}/diff:
     get:
-      description: A tar.zst archive with the upserted statements and the keys of
-        the deleted ones as gob streams and an integrity file covering the complete
-        current version. It only exists for the previous version, for any other version
-        the instance downloads the complete archive. The ETag is the version the instance
-        reaches by applying it.
+      description: A tar.zst archive with the upserted path pattern and CEL statements
+        and the keys of the deleted ones as gob streams and an integrity file covering
+        the complete current version. It only exists for the previous version, for
+        any other version the instance downloads the complete archive. The ETag is
+        the version the instance reaches by applying it.
       operationId: getDatasetDiff
       parameters:
       - description: dataset
@@ -302,86 +309,6 @@ paths:
       security:
       - InstanceSignature: []
       summary: Download the changes of a dataset since its previous archive
-      tags:
-      - artifacts
-  /artifacts/recommendations:
-    get:
-      description: A tar.zst archive with all recommendations as gob stream and an
-        integrity file. The ETag is the sha256 of the archive, it only changes with
-        the content. If the exchange signs its archives, the signature is in the X-Artifact-Signature
-        header.
-      operationId: getRecommendationsArchive
-      parameters:
-      - description: ETag of the archive the instance has
-        in: header
-        name: If-None-Match
-        schema:
-          type: string
-      responses:
-        "200":
-          content:
-            application/zstd:
-              schema:
-                type: string
-          description: the archive
-          headers:
-            ETag:
-              description: quoted sha256 of the archive
-              schema:
-                type: string
-            X-Artifact-Signature:
-              description: base64 ECDSA signature of the archive
-              schema:
-                type: string
-        "304":
-          description: Not Modified
-        "401":
-          description: unknown instance or invalid signature
-        "404":
-          description: no archive published yet
-      security:
-      - InstanceSignature: []
-      summary: Download the archive of the recommendations
-      tags:
-      - artifacts
-  /artifacts/recommendations/diff:
-    get:
-      description: A tar.zst archive with the upserted recommendations and the keys
-        of the deleted ones as gob streams and an integrity file covering the complete
-        current version. It only exists for the previous version, for any other version
-        the instance downloads the complete archive. The ETag is the version the instance
-        reaches by applying it.
-      operationId: getRecommendationsDiff
-      parameters:
-      - description: ETag of the archive the instance has, without quotes
-        in: query
-        name: from
-        required: true
-        schema:
-          type: string
-      responses:
-        "200":
-          content:
-            application/zstd:
-              schema:
-                type: string
-          description: the archive
-          headers:
-            ETag:
-              description: quoted sha256 of the current archive
-              schema:
-                type: string
-            X-Artifact-Signature:
-              description: base64 ECDSA signature of the diff
-              schema:
-                type: string
-        "401":
-          description: unknown instance or invalid signature
-        "404":
-          description: no diff from this version, download the complete archive
-      security:
-      - InstanceSignature: []
-      summary: Download the changes of the recommendations since their previous archive
       tags:
       - artifacts
   /datasets/{dataset}/statements:

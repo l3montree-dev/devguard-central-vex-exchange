@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 
+	"github.com/l3montree-dev/devguard-central-vex-exchange/artifact"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -56,6 +58,9 @@ func (config Config) validate() error {
 		}
 		if len(collector.Datasets) == 0 {
 			return fmt.Errorf("collector %s has no datasets", collector.ID)
+		}
+		if slices.Contains(collector.Datasets, artifact.CrowdsourcedDataset) {
+			return fmt.Errorf("collector %s may not publish the dataset %s, the exchange publishes it", collector.ID, artifact.CrowdsourcedDataset)
 		}
 	}
 	return nil

@@ -21,11 +21,10 @@ import (
 const (
 	ArtifactDaemonInterval = 12 * time.Hour
 
-	recommendationsArchive = "recommendations"
-	datasetArchivePrefix   = "datasets/"
-	archiveExtension       = ".tar.zst"
-	diffExtension          = ".diff" + archiveExtension
-	signatureExtension     = ".sig"
+	datasetArchivePrefix = "datasets/"
+	archiveExtension     = ".tar.zst"
+	diffExtension        = ".diff" + archiveExtension
+	signatureExtension   = ".sig"
 )
 
 // no dots, so the archive of a dataset can neither leave its directory nor be mistaken for the diff of another one
@@ -68,7 +67,7 @@ func (server *Server) RunArtifactDaemon() {
 
 // so the archives of a previous run are served before the daemon publishes again
 func (server *Server) LoadArtifacts() error {
-	names := []string{recommendationsArchive}
+	var names []string
 	entries, err := os.ReadDir(filepath.Join(server.artifactDir, datasetArchivePrefix))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("could not read the dataset archives: %w", err)
@@ -160,53 +159,37 @@ func (server *Server) PublishArtifacts() error {
 	if err := server.removeArchivesExcept(published); err != nil {
 		errs = append(errs, err)
 	}
-
-	if err := server.publishRecommendations(); err != nil {
-		errs = append(errs, fmt.Errorf("recommendations: %w", err))
-	}
 	return errors.Join(errs...)
 }
 
 // a prune run of a collector renews every import time, with it the archive and its diff would change completely
 // although the data did not
 func (server *Server) publishDataset(name, dataset string) error {
-	statements, err := database.GetDatasetStatements(server.db, dataset)
+	statements, celStatements, err := database.GetDatasetStatements(server.db, dataset)
 	if err != nil {
 		return fmt.Errorf("could not load the statements: %w", err)
 	}
 	for i := range statements {
 		statements[i].ImportTime = time.Time{}
 	}
-	return publishArchive(server, name, artifact.DatasetStatementsFile, statements, artifact.StatementsIntegrity(statements), artifact.KeyOfStatement)
-}
-
-func (server *Server) publishRecommendations() error {
-	pathPatternRecommendations, celRecommendations, err := database.GetRecommendations(server.db)
-	if err != nil {
-		return fmt.Errorf("could not load the recommendations: %w", err)
+	for i := range celStatements {
+		celStatements[i].ImportTime = time.Time{}
 	}
-	recommendations := make([]schemas.VEXRecommendation, 0, len(pathPatternRecommendations)+len(celRecommendations))
-	for _, recommendation := range pathPatternRecommendations {
-		recommendation.ImportTime = time.Time{}
-		recommendations = append(recommendations, recommendation.ToSchema())
-	}
-	for _, recommendation := range celRecommendations {
-		recommendation.ImportTime = time.Time{}
-		recommendations = append(recommendations, recommendation.ToSchema())
-	}
-	return publishArchive(server, recommendationsArchive, artifact.RecommendationsFile, recommendations, artifact.RecommendationsIntegrity(recommendations), artifact.KeyOfRecommendation)
+	return server.publishArchive(name, statements, celStatements)
 }
 
 // the archives are built next to their destination, a rename within one file system is atomic
-func publishArchive[T any](server *Server, name, itemsFile string, items []T, table artifact.TableIntegrity, key func(T) artifact.StatementKey) error {
+func (server *Server) publishArchive(name string, statements []schemas.PathPatternVEXStatement, celStatements []schemas.CELVEXStatement) error {
 	dir, err := os.MkdirTemp(server.artifactDir, ".publish-")
 	if err != nil {
 		return fmt.Errorf("could not create a temporary directory: %w", err)
 	}
 	defer os.RemoveAll(dir)
 
+	tables := []artifact.TableIntegrity{artifact.StatementsIntegrity(statements), artifact.CELStatementsIntegrity(celStatements)}
 	// no import timestamp, an archive of the same content has to be the same
-	archivePath, err := writeArchive(filepath.Join(dir, "archive"), artifact.Integrity{TableIntegrity: []artifact.TableIntegrity{table}}, gobFile(itemsFile, items))
+	archivePath, err := writeArchive(filepath.Join(dir, "archive"), artifact.Integrity{TableIntegrity: tables},
+		gobFile(artifact.DatasetStatementsFile, statements), gobFile(artifact.CELStatementsFile, celStatements))
 	if err != nil {
 		return err
 	}
@@ -225,13 +208,23 @@ func publishArchive[T any](server *Server, name, itemsFile string, items []T, ta
 	next := publishedArchive{version: version}
 	var diffPath string
 	if hasPrevious {
-		previousItems, err := readArchiveItems[T](server.archivePath(name), filepath.Join(dir, "previous"), itemsFile)
+		previousDir := filepath.Join(dir, "previous")
+		if err := artifact.UntarZst(server.archivePath(name), previousDir); err != nil {
+			return fmt.Errorf("could not read the previous version: %w", err)
+		}
+		previousStatements, err := readGobItemsIfExists[schemas.PathPatternVEXStatement](previousDir, artifact.DatasetStatementsFile)
 		if err != nil {
 			return fmt.Errorf("could not read the previous version: %w", err)
 		}
-		upserted, deleted := artifact.Diff(previousItems, items, key)
-		integrity := artifact.Integrity{TableIntegrity: []artifact.TableIntegrity{table}, FromVersion: previous.version}
-		if diffPath, err = writeArchive(filepath.Join(dir, "diff"), integrity, gobFile(artifact.UpsertedFile, upserted), gobFile(artifact.DeletedFile, deleted)); err != nil {
+		previousCELStatements, err := readGobItemsIfExists[schemas.CELVEXStatement](previousDir, artifact.CELStatementsFile)
+		if err != nil {
+			return fmt.Errorf("could not read the previous version: %w", err)
+		}
+		upserted, deleted := artifact.Diff(previousStatements, statements, artifact.KeyOfStatement)
+		upsertedCEL, deletedCEL := artifact.Diff(previousCELStatements, celStatements, artifact.KeyOfCELStatement)
+		integrity := artifact.Integrity{TableIntegrity: tables, FromVersion: previous.version}
+		if diffPath, err = writeArchive(filepath.Join(dir, "diff"), integrity,
+			gobFile(artifact.UpsertedFile, upserted), gobFile(artifact.UpsertedCELFile, upsertedCEL), gobFile(artifact.DeletedFile, append(deleted, deletedCEL...))); err != nil {
 			return err
 		}
 		next.diff = &publishedDiff{fromVersion: previous.version}
@@ -398,11 +391,13 @@ func writeArchive(dir string, integrity artifact.Integrity, files ...archiveFile
 	return archivePath, nil
 }
 
-func readArchiveItems[T any](archivePath, dir, itemsFile string) ([]T, error) {
-	if err := artifact.UntarZst(archivePath, dir); err != nil {
-		return nil, err
+// archives published before CEL statements were part of datasets have no CEL file
+func readGobItemsIfExists[T any](dir, name string) ([]T, error) {
+	items, err := artifact.ReadAllGobItems[T](filepath.Join(dir, name))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
 	}
-	return artifact.ReadAllGobItems[T](filepath.Join(dir, itemsFile))
+	return items, err
 }
 
 func archiveVersion(path string) (string, error) {
@@ -438,7 +433,7 @@ func (server *Server) ListDatasetArchives(ctx echo.Context) error {
 //
 //	@ID				getDatasetArchive
 //	@Summary		Download the archive of a dataset
-//	@Description	A tar.zst archive with the statements of the dataset as gob stream and an integrity file. The ETag is the sha256 of the archive, it only changes with the content. If the exchange signs its archives, the signature is in the X-Artifact-Signature header.
+//	@Description	A tar.zst archive with the path pattern and the CEL statements of the dataset as gob streams and an integrity file. The dataset crowdsourced holds the statements the instances voted for, with the result of the vote as confidence. The ETag is the sha256 of the archive, it only changes with the content. If the exchange signs its archives, the signature is in the X-Artifact-Signature header.
 //	@Tags			artifacts
 //	@Produce		application/zstd
 //	@Param			dataset			path		string	true	"dataset"
@@ -459,7 +454,7 @@ func (server *Server) GetDatasetArchive(ctx echo.Context) error {
 //
 //	@ID				getDatasetDiff
 //	@Summary		Download the changes of a dataset since its previous archive
-//	@Description	A tar.zst archive with the upserted statements and the keys of the deleted ones as gob streams and an integrity file covering the complete current version. It only exists for the previous version, for any other version the instance downloads the complete archive. The ETag is the version the instance reaches by applying it.
+//	@Description	A tar.zst archive with the upserted path pattern and CEL statements and the keys of the deleted ones as gob streams and an integrity file covering the complete current version. It only exists for the previous version, for any other version the instance downloads the complete archive. The ETag is the version the instance reaches by applying it.
 //	@Tags			artifacts
 //	@Produce		application/zstd
 //	@Param			dataset	path		string	true	"dataset"
@@ -473,45 +468,6 @@ func (server *Server) GetDatasetArchive(ctx echo.Context) error {
 //	@Router			/artifacts/datasets/{dataset}/diff [get]
 func (server *Server) GetDatasetDiff(ctx echo.Context) error {
 	return server.serveDiff(ctx, datasetArchivePrefix+ctx.Param("dataset"))
-}
-
-// GetRecommendationsArchive godoc
-//
-//	@ID				getRecommendationsArchive
-//	@Summary		Download the archive of the recommendations
-//	@Description	A tar.zst archive with all recommendations as gob stream and an integrity file. The ETag is the sha256 of the archive, it only changes with the content. If the exchange signs its archives, the signature is in the X-Artifact-Signature header.
-//	@Tags			artifacts
-//	@Produce		application/zstd
-//	@Param			If-None-Match	header		string	false	"ETag of the archive the instance has"
-//	@Success		200				{string}	string	"the archive"
-//	@Header			200				{string}	ETag					"quoted sha256 of the archive"
-//	@Header			200				{string}	X-Artifact-Signature	"base64 ECDSA signature of the archive"
-//	@Success		304
-//	@Failure		401	"unknown instance or invalid signature"
-//	@Failure		404	"no archive published yet"
-//	@Security		InstanceSignature
-//	@Router			/artifacts/recommendations [get]
-func (server *Server) GetRecommendationsArchive(ctx echo.Context) error {
-	return server.serveArchive(ctx, recommendationsArchive)
-}
-
-// GetRecommendationsDiff godoc
-//
-//	@ID				getRecommendationsDiff
-//	@Summary		Download the changes of the recommendations since their previous archive
-//	@Description	A tar.zst archive with the upserted recommendations and the keys of the deleted ones as gob streams and an integrity file covering the complete current version. It only exists for the previous version, for any other version the instance downloads the complete archive. The ETag is the version the instance reaches by applying it.
-//	@Tags			artifacts
-//	@Produce		application/zstd
-//	@Param			from	query		string	true	"ETag of the archive the instance has, without quotes"
-//	@Success		200		{string}	string	"the archive"
-//	@Header			200		{string}	ETag					"quoted sha256 of the current archive"
-//	@Header			200		{string}	X-Artifact-Signature	"base64 ECDSA signature of the diff"
-//	@Failure		401		"unknown instance or invalid signature"
-//	@Failure		404		"no diff from this version, download the complete archive"
-//	@Security		InstanceSignature
-//	@Router			/artifacts/recommendations/diff [get]
-func (server *Server) GetRecommendationsDiff(ctx echo.Context) error {
-	return server.serveDiff(ctx, recommendationsArchive)
 }
 
 func (server *Server) serveArchive(ctx echo.Context, name string) error {

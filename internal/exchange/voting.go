@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/artifact"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/schemas"
 	"gorm.io/gorm"
@@ -37,25 +38,19 @@ func (server *Server) UpdateRecommendations() error {
 		eligibleInstances := filterEligibleInstances(instances, time.Now())
 
 		lostVotingsPerInstance := make(map[uuid.UUID]int)
-		pathPatternRecommendations := voteOnCandidates(pathPatternStatements, eligibleInstances, lostVotingsPerInstance, func(winningVote database.CrowdsourcedPathPatternStatement, confidenceScore float64) database.PathPatternRecommendation {
-			// a pattern without purl cannot be queried, it keeps empty lookup columns
-			purlIndex, _ := schemas.NewPurlIndex(winningVote.PathPattern)
-			return database.PathPatternRecommendation{
-				Signature:               winningVote.Signature,
-				PurlIndex:               purlIndex,
-				PathPatternVEXStatement: winningVote.PathPatternVEXStatement,
-				Confidence:              confidenceScore,
-			}
+		pathPatternRecommendations := voteOnCandidates(pathPatternStatements, eligibleInstances, lostVotingsPerInstance, func(winningVote database.CrowdsourcedPathPatternStatement, confidence float64) (database.DatasetPathPatternStatement, bool) {
+			statement := winningVote.PathPatternVEXStatement
+			statement.Dataset = new(artifact.CrowdsourcedDataset)
+			statement.Confidence = &confidence
+			return database.NewDatasetPathPatternStatement(statement)
 		})
-		celRecommendations := voteOnCandidates(celStatements, eligibleInstances, lostVotingsPerInstance, func(winningVote database.CrowdsourcedCELStatement, confidenceScore float64) database.CELRecommendation {
-			return database.CELRecommendation{
-				Signature:       winningVote.Signature,
-				CELVEXStatement: winningVote.CELVEXStatement,
-				Confidence:      confidenceScore,
-			}
+		celRecommendations := voteOnCandidates(celStatements, eligibleInstances, lostVotingsPerInstance, func(winningVote database.CrowdsourcedCELStatement, confidence float64) (database.DatasetCELStatement, bool) {
+			statement := winningVote.CELVEXStatement
+			statement.Confidence = &confidence
+			return database.NewDatasetCELStatement(artifact.CrowdsourcedDataset, statement), true
 		})
 
-		if err := database.ReplaceRecommendations(tx, pathPatternRecommendations, celRecommendations); err != nil {
+		if err := database.ReplaceDatasetStatements(tx, artifact.CrowdsourcedDataset, pathPatternRecommendations, celRecommendations); err != nil {
 			return err
 		}
 
@@ -63,7 +58,7 @@ func (server *Server) UpdateRecommendations() error {
 	})
 }
 
-func voteOnCandidates[Statement database.Voter, Recommendation any](statements []Statement, eligibleInstances map[uuid.UUID]database.Instance, lostVotingsPerInstance map[uuid.UUID]int, recommend func(winningVote Statement, confidenceScore float64) Recommendation) []Recommendation {
+func voteOnCandidates[Statement database.Voter, Recommendation any](statements []Statement, eligibleInstances map[uuid.UUID]database.Instance, lostVotingsPerInstance map[uuid.UUID]int, recommend func(winningVote Statement, confidenceScore float64) (Recommendation, bool)) []Recommendation {
 	statementGroups := make(map[uuid.UUID][]Statement)
 	for _, statement := range statements {
 		signature := statement.Vote().Signature
@@ -76,7 +71,10 @@ func voteOnCandidates[Statement database.Voter, Recommendation any](statements [
 		if !ok {
 			continue
 		}
-		recommendations = append(recommendations, recommend(winningVote, confidenceScore))
+		// a path pattern without purl cannot be looked up, its vote still counts for the trust scores
+		if recommendation, ok := recommend(winningVote, confidenceScore); ok {
+			recommendations = append(recommendations, recommendation)
+		}
 		for _, instanceID := range groupLoserIDs {
 			lostVotingsPerInstance[instanceID]++
 		}

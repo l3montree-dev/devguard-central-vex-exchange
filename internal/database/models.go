@@ -101,41 +101,6 @@ func (statement CrowdsourcedCELStatement) Vote() Vote {
 	return Vote{InstanceID: statement.InstanceID, Signature: statement.Signature, Status: statement.Status}
 }
 
-type PathPatternRecommendation struct {
-	Signature uuid.UUID `gorm:"type:uuid;primaryKey"`
-	schemas.PurlIndex
-
-	schemas.PathPatternVEXStatement
-
-	// the result of the vote, the statement has a confidence column of its own
-	Confidence float64 `gorm:"column:confidence_score;not null"`
-	UpdatedAt  time.Time
-}
-
-func (recommendation PathPatternRecommendation) ToSchema() schemas.VEXRecommendation {
-	return schemas.VEXRecommendation{
-		PathPatternStatement: &recommendation.PathPatternVEXStatement,
-		Confidence:           recommendation.Confidence,
-	}
-}
-
-type CELRecommendation struct {
-	Signature uuid.UUID `gorm:"type:uuid;primaryKey"`
-
-	schemas.CELVEXStatement
-
-	// the result of the vote
-	Confidence float64 `gorm:"column:confidence_score;not null"`
-	UpdatedAt  time.Time
-}
-
-func (recommendation CELRecommendation) ToSchema() schemas.VEXRecommendation {
-	return schemas.VEXRecommendation{
-		CELStatement: &recommendation.CELVEXStatement,
-		Confidence:   recommendation.Confidence,
-	}
-}
-
 func hashToUUID(s string) uuid.UUID {
 	hash := sha256.Sum256([]byte(s))
 	id, err := uuid.FromBytes(hash[:16])
@@ -170,6 +135,27 @@ func NewDatasetPathPatternStatement(statement schemas.PathPatternVEXStatement) (
 	}, true
 }
 
+type DatasetCELStatement struct {
+	ID        uuid.UUID `gorm:"type:uuid;primaryKey"`
+	Signature uuid.UUID `gorm:"type:uuid;not null"`
+	Dataset   string    `gorm:"type:text;not null;index"`
+
+	schemas.CELVEXStatement
+
+	UpdatedAt time.Time
+}
+
+// the statement has to be normalized
+func NewDatasetCELStatement(dataset string, statement schemas.CELVEXStatement) DatasetCELStatement {
+	signature := CELSignature(statement)
+	return DatasetCELStatement{
+		ID:              hashToUUID(fmt.Sprintf("%s/%s", dataset, signature)),
+		Signature:       signature,
+		Dataset:         dataset,
+		CELVEXStatement: statement,
+	}
+}
+
 func (CrowdsourcedPathPatternStatement) TableName() string {
 	return "crowdsourced_path_pattern_vex_statements"
 }
@@ -178,6 +164,4 @@ func (CrowdsourcedCELStatement) TableName() string { return "crowdsourced_cel_ve
 
 func (DatasetPathPatternStatement) TableName() string { return "dataset_path_pattern_vex_statements" }
 
-func (PathPatternRecommendation) TableName() string { return "path_pattern_vex_recommendations" }
-
-func (CELRecommendation) TableName() string { return "cel_vex_recommendations" }
+func (DatasetCELStatement) TableName() string { return "dataset_cel_vex_statements" }

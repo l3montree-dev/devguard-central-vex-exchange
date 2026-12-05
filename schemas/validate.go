@@ -60,10 +60,6 @@ func ValidateCELVEXStatement(statement CELVEXStatement) error {
 	return validate("cel-vex-statement.schema.json", statement)
 }
 
-func ValidateVEXRecommendation(recommendation VEXRecommendation) error {
-	return validate("vex-recommendation.schema.json", recommendation)
-}
-
 func validate(schemaName string, value any) error {
 	compiled, err := compiledSchemas()
 	if err != nil {

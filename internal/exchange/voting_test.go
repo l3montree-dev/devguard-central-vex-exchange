@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/l3montree-dev/devguard-central-vex-exchange/artifact"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/internal/database"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/schemas"
 	"github.com/stretchr/testify/assert"
@@ -68,30 +69,36 @@ func createVoters(t *testing.T, db *gorm.DB, n int, prefix, expression string, a
 	return voters
 }
 
-func getRecommendations(t *testing.T, db *gorm.DB) []schemas.VEXRecommendation {
-	t.Helper()
-	var pathPatternRecommendations []database.PathPatternRecommendation
-	require.NoError(t, db.Find(&pathPatternRecommendations).Error)
-	var celRecommendations []database.CELRecommendation
-	require.NoError(t, db.Find(&celRecommendations).Error)
+type recommendation struct {
+	PathPatternStatement *schemas.PathPatternVEXStatement
+	CELStatement         *schemas.CELVEXStatement
+	Confidence           float64
+}
 
-	var recommendations []schemas.VEXRecommendation
-	for _, recommendation := range pathPatternRecommendations {
-		recommendations = append(recommendations, recommendation.ToSchema())
+func getRecommendations(t *testing.T, db *gorm.DB) []recommendation {
+	t.Helper()
+	var pathPatternStatements []database.DatasetPathPatternStatement
+	require.NoError(t, db.Where("dataset = ?", artifact.CrowdsourcedDataset).Find(&pathPatternStatements).Error)
+	var celStatements []database.DatasetCELStatement
+	require.NoError(t, db.Where("dataset = ?", artifact.CrowdsourcedDataset).Find(&celStatements).Error)
+
+	var recommendations []recommendation
+	for _, statement := range pathPatternStatements {
+		recommendations = append(recommendations, recommendation{PathPatternStatement: &statement.PathPatternVEXStatement, Confidence: *statement.Confidence})
 	}
-	for _, recommendation := range celRecommendations {
-		recommendations = append(recommendations, recommendation.ToSchema())
+	for _, statement := range celStatements {
+		recommendations = append(recommendations, recommendation{CELStatement: &statement.CELVEXStatement, Confidence: *statement.Confidence})
 	}
 	return recommendations
 }
 
-func findRecommendation(recommendations []schemas.VEXRecommendation, expression string) (schemas.VEXRecommendation, bool) {
-	for _, recommendation := range recommendations {
-		if recommendation.CELStatement != nil && recommendation.CELStatement.CELExpression == expression {
-			return recommendation, true
+func findRecommendation(recommendations []recommendation, expression string) (recommendation, bool) {
+	for _, r := range recommendations {
+		if r.CELStatement != nil && r.CELStatement.CELExpression == expression {
+			return r, true
 		}
 	}
-	return schemas.VEXRecommendation{}, false
+	return recommendation{}, false
 }
 
 func getInstance(t *testing.T, db *gorm.DB, instanceID uuid.UUID) database.Instance {
@@ -239,11 +246,7 @@ func TestUpdateRecommendations_GroupsPathPatternStatementsByVulnerabilityAndPatt
 
 func TestUpdateRecommendations_ReplacesPreviousRecommendations(t *testing.T) {
 	server, db := setupServer(t)
-	stale := database.CELRecommendation{
-		Signature:       uuid.New(),
-		CELVEXStatement: schemas.CELVEXStatement{CELExpression: testExpression("CVE-stale"), Status: testAssessmentPrimary},
-		Confidence:      0.5,
-	}
+	stale := database.NewDatasetCELStatement(artifact.CrowdsourcedDataset, schemas.CELVEXStatement{CELExpression: testExpression("CVE-stale"), Status: testAssessmentPrimary, Confidence: new(0.5)})
 	require.NoError(t, db.Create(&stale).Error)
 
 	expression := testExpression("CVE-2025-0003")

@@ -10,11 +10,13 @@ import (
 // the table integrity of a diff covers the complete current version, so the importer can verify its whole database
 // after applying it
 const (
-	UpsertedFile = "upserted.gob"
-	DeletedFile  = "deleted.gob"
+	UpsertedFile    = "upserted.gob"
+	UpsertedCELFile = "upserted_cel.gob"
+	// the keys of both kinds of statements
+	DeletedFile = "deleted.gob"
 )
 
-// a CEL recommendation is identified by its expression alone
+// a CEL statement is identified by its expression alone
 type StatementKey struct {
 	Vulnerability string
 	PathPattern   string
@@ -26,14 +28,8 @@ func KeyOfStatement(statement schemas.PathPatternVEXStatement) StatementKey {
 	return StatementKey{Vulnerability: statement.Vulnerability, PathPattern: pathPattern.(string)}
 }
 
-func KeyOfRecommendation(recommendation schemas.VEXRecommendation) StatementKey {
-	if recommendation.CELStatement != nil {
-		return StatementKey{CELExpression: recommendation.CELStatement.CELExpression}
-	}
-	if recommendation.PathPatternStatement != nil {
-		return KeyOfStatement(*recommendation.PathPatternStatement)
-	}
-	return StatementKey{}
+func KeyOfCELStatement(statement schemas.CELVEXStatement) StatementKey {
+	return StatementKey{CELExpression: statement.CELExpression}
 }
 
 func Diff[T any](previous, current []T, key func(T) StatementKey) (upserted []T, deleted []StatementKey) {

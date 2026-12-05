@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://api.exploitability-exchange.org/schemas/cel-vex-statement.schema.json",
   "title": "CEL VEX statement",
-  "description": "One VEX statement whose condition is a DevGuard CEL expression. It only comes from DevGuard instances. A rule of the form vuln.cveId == \"<id>\" && matchesPattern(vuln, [...]) is a path pattern VEX statement instead, the exchange converts such statements. Every other rule ends up here, e.g. rules without a single vulnerability, without matchesPattern, or with further conditions.\n\nThe expression is evaluated against a variable vuln (cveId, vulnerabilityPath, artifactPurls, ...) in the DevGuard VEX CEL environment, which provides matchesPattern(vuln, [...]). CEL VEX statements are not pinned to a dependency tree and can only be recommendations.",
+  "description": "One VEX statement whose condition is a DevGuard CEL expression. It only comes from DevGuard instances. A rule of the form vuln.cveId == \"<id>\" && matchesPattern(vuln, [...]) is a path pattern VEX statement instead, the exchange converts such statements. Every other rule ends up here, e.g. rules without a single vulnerability, without matchesPattern, or with further conditions.\n\nThe expression is evaluated against a variable vuln (cveId, vulnerabilityPath, artifactPurls, ...) in the DevGuard VEX CEL environment, which provides matchesPattern(vuln, [...]). CEL VEX statements are not pinned to a dependency tree.",
   "type": "object",
   "required": ["cel_expression", "status", "import_time"],
   "additionalProperties": false,
@@ -36,6 +36,12 @@
       "description": "When the statement was imported. Only the latest statement per normalized CEL expression of an instance is kept, superseded ones are dropped on import.",
       "type": "string",
       "format": "date-time"
+    },
+    "confidence": {
+      "description": "How likely the statement is true, from 0 to 1. In the crowdsourced dataset the result of the vote. A statement without confidence is authoritative.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
     }
   },
   "if": {

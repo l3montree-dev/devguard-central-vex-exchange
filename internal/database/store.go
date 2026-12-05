@@ -70,20 +70,19 @@ func DeleteStatementsOlderThan(db *gorm.DB, cutoffTime time.Time) error {
 	})
 }
 
-func ReplaceRecommendations(db *gorm.DB, pathPatternRecommendations []PathPatternRecommendation, celRecommendations []CELRecommendation) error {
+func ReplaceDatasetStatements(db *gorm.DB, dataset string, pathPatternStatements []DatasetPathPatternStatement, celStatements []DatasetCELStatement) error {
 	return db.Transaction(func(tx *gorm.DB) error {
-		if err := replaceAll(tx, pathPatternRecommendations); err != nil {
+		if err := tx.Where("dataset = ?", dataset).Delete(&DatasetPathPatternStatement{}).Error; err != nil {
 			return err
 		}
-		return replaceAll(tx, celRecommendations)
+		if err := tx.Where("dataset = ?", dataset).Delete(&DatasetCELStatement{}).Error; err != nil {
+			return err
+		}
+		if err := createInBatches(tx, pathPatternStatements); err != nil {
+			return err
+		}
+		return createInBatches(tx, celStatements)
 	})
-}
-
-func replaceAll[Model any](tx *gorm.DB, models []Model) error {
-	if err := tx.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(new(Model)).Error; err != nil {
-		return err
-	}
-	return createInBatches(tx, models)
 }
 
 func createInBatches[Model any](tx *gorm.DB, models []Model) error {
@@ -130,34 +129,34 @@ func DeleteDatasetPathPatternStatementsImportedBefore(db *gorm.DB, dataset strin
 
 func DatasetsWithStatements(db *gorm.DB) ([]string, error) {
 	var datasets []string
-	err := db.Model(&DatasetPathPatternStatement{}).Where("dataset IS NOT NULL").Distinct().Order("dataset").Pluck("dataset", &datasets).Error
+	err := db.Raw("SELECT dataset FROM dataset_path_pattern_vex_statements WHERE dataset IS NOT NULL UNION SELECT dataset FROM dataset_cel_vex_statements ORDER BY dataset").Scan(&datasets).Error
 	return datasets, err
 }
 
-// FindInBatches orders by id, so the same statements always end up in the same archive
-func GetDatasetStatements(db *gorm.DB, dataset string) ([]schemas.PathPatternVEXStatement, error) {
+// in one snapshot, a vote replaces both tables of the dataset crowdsourced at once. FindInBatches orders by id, so
+// the same statements always end up in the same archive.
+func GetDatasetStatements(db *gorm.DB, dataset string) ([]schemas.PathPatternVEXStatement, []schemas.CELVEXStatement, error) {
 	var statements []schemas.PathPatternVEXStatement
-	var batch []DatasetPathPatternStatement
-	err := db.Where("dataset = ?", dataset).FindInBatches(&batch, 10_000, func(*gorm.DB, int) error {
-		for _, statement := range batch {
-			statements = append(statements, statement.PathPatternVEXStatement)
-		}
-		return nil
-	}).Error
-	return statements, err
-}
-
-// in one snapshot, the recommendation daemon replaces both tables at once
-func GetRecommendations(db *gorm.DB) ([]PathPatternRecommendation, []CELRecommendation, error) {
-	var pathPatternRecommendations []PathPatternRecommendation
-	var celRecommendations []CELRecommendation
+	var celStatements []schemas.CELVEXStatement
 	err := db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Order("signature").Find(&pathPatternRecommendations).Error; err != nil {
+		var batch []DatasetPathPatternStatement
+		if err := tx.Where("dataset = ?", dataset).FindInBatches(&batch, 10_000, func(*gorm.DB, int) error {
+			for _, statement := range batch {
+				statements = append(statements, statement.PathPatternVEXStatement)
+			}
+			return nil
+		}).Error; err != nil {
 			return err
 		}
-		return tx.Order("signature").Find(&celRecommendations).Error
+		var celBatch []DatasetCELStatement
+		return tx.Where("dataset = ?", dataset).FindInBatches(&celBatch, 10_000, func(*gorm.DB, int) error {
+			for _, statement := range celBatch {
+				celStatements = append(celStatements, statement.CELVEXStatement)
+			}
+			return nil
+		}).Error
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
-	return pathPatternRecommendations, celRecommendations, err
+	return statements, celStatements, err
 }
 
 func LatestDatasetTimestamp(db *gorm.DB, dataset string) (*time.Time, error) {

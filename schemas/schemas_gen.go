@@ -14,7 +14,7 @@ import "time"
 // The expression is evaluated against a variable vuln (cveId, vulnerabilityPath,
 // artifactPurls, ...) in the DevGuard VEX CEL environment, which provides
 // matchesPattern(vuln, [...]). CEL VEX statements are not pinned to a dependency
-// tree and can only be recommendations.
+// tree.
 type CELVEXStatement struct {
 	// What consumers of an affected product should do.
 	ActionStatement *string `json:"action_statement,omitempty,omitzero" yaml:"action_statement,omitempty" mapstructure:"action_statement,omitempty"`
@@ -23,6 +23,10 @@ type CELVEXStatement struct {
 	// Statements are identified by the normalized expression, so expressions only
 	// differing in the order of && and || operands are the same.
 	CELExpression string `json:"cel_expression" yaml:"cel_expression" mapstructure:"cel_expression"`
+
+	// How likely the statement is true, from 0 to 1. In the crowdsourced dataset the
+	// result of the vote. A statement without confidence is authoritative.
+	Confidence *float64 `json:"confidence,omitempty,omitzero" yaml:"confidence,omitempty" mapstructure:"confidence,omitempty"`
 
 	// ImpactStatement corresponds to the JSON schema field "impact_statement".
 	ImpactStatement *string `json:"impact_statement,omitempty,omitzero" yaml:"impact_statement,omitempty" mapstructure:"impact_statement,omitempty"`
@@ -73,8 +77,8 @@ type PathPatternVEXStatement struct {
 	ActionStatement *string `json:"action_statement,omitempty,omitzero" yaml:"action_statement,omitempty" mapstructure:"action_statement,omitempty"`
 
 	// How likely the statement is true, from 0 to 1, e.g. the result of a
-	// reachability analysis. A statement without confidence is authoritative, like
-	// the VEX of a vendor.
+	// reachability analysis or, in the crowdsourced dataset, of the vote. A statement
+	// without confidence is authoritative, like the VEX of a vendor.
 	Confidence *float64 `json:"confidence,omitempty,omitzero" yaml:"confidence,omitempty" mapstructure:"confidence,omitempty"`
 
 	// The upstream dataset the statement was taken from. Missing for statements of
@@ -112,19 +116,3 @@ const StatusAffected Status = "affected"
 const StatusFixed Status = "fixed"
 const StatusNotAffected Status = "not_affected"
 const StatusUnderInvestigation Status = "under_investigation"
-
-// The output of the exchange: one statement the instances voted for, together with
-// the confidence in it. It carries either a path pattern VEX statement or a CEL
-// VEX statement.
-type VEXRecommendation struct {
-	// CELStatement corresponds to the JSON schema field "cel_statement".
-	CELStatement *CELVEXStatement `json:"cel_statement,omitempty,omitzero" yaml:"cel_statement,omitempty" mapstructure:"cel_statement,omitempty"`
-
-	// How confident the exchange is in the statement, from 0 to 1. It grows with the
-	// voting weight supporting the statement and its share of the total weight.
-	Confidence float64 `json:"confidence" yaml:"confidence" mapstructure:"confidence"`
-
-	// PathPatternStatement corresponds to the JSON schema field
-	// "path_pattern_statement".
-	PathPatternStatement *PathPatternVEXStatement `json:"path_pattern_statement,omitempty,omitzero" yaml:"path_pattern_statement,omitempty" mapstructure:"path_pattern_statement,omitempty"`
-}

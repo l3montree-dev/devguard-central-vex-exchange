@@ -26,7 +26,7 @@ func Init() (*gorm.DB, error) {
 
 // the instances come first, the statements reference them
 func Migrate(db *gorm.DB) error {
-	if err := db.AutoMigrate(&Instance{}, &CrowdsourcedPathPatternStatement{}, &CrowdsourcedCELStatement{}, &PathPatternRecommendation{}, &CELRecommendation{}, &DatasetPathPatternStatement{}); err != nil {
+	if err := db.AutoMigrate(&Instance{}, &CrowdsourcedPathPatternStatement{}, &CrowdsourcedCELStatement{}, &DatasetPathPatternStatement{}, &DatasetCELStatement{}); err != nil {
 		return err
 	}
 	// the dataset column comes from the embedded schema type, which cannot carry an index tag

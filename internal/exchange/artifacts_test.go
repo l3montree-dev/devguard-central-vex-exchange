@@ -93,8 +93,7 @@ func TestPublishArtifacts_DatasetArchiveRoundTrips(t *testing.T) {
 	}
 	require.Len(t, statements, 2)
 	assert.Equal(t, artifact.StatementsIntegrity(stored), artifact.StatementsIntegrity(statements))
-	assert.Equal(t, []artifact.TableIntegrity{artifact.StatementsIntegrity(statements)}, integrity.TableIntegrity)
-	assert.FileExists(t, server.archivePath(recommendationsArchive))
+	assert.Equal(t, []artifact.TableIntegrity{artifact.StatementsIntegrity(statements), artifact.CELStatementsIntegrity(nil)}, integrity.TableIntegrity)
 	assert.NoFileExists(t, server.archivePath("datasets/rancher")+signatureExtension, "without key nothing is signed")
 }
 
@@ -138,7 +137,41 @@ func TestPublishArtifacts_WritesTheDiffToThePreviousVersion(t *testing.T) {
 
 	fullDir, full := extractArchive(t, server.archivePath("datasets/rancher"))
 	current := readGobFile[schemas.PathPatternVEXStatement](t, fullDir, full, artifact.DatasetStatementsFile)
-	assert.Equal(t, []artifact.TableIntegrity{artifact.StatementsIntegrity(current)}, integrity.TableIntegrity, "the diff covers the complete current version")
+	assert.Equal(t, []artifact.TableIntegrity{artifact.StatementsIntegrity(current), artifact.CELStatementsIntegrity(nil)}, integrity.TableIntegrity, "the diff covers the complete current version")
+}
+
+func TestPublishArtifacts_PublishesTheCELStatementsOfADataset(t *testing.T) {
+	server, _, db := setupArtifactServer(t, nil)
+	statement := rancherStatement("CVE-2026-1001", "pkg:npm/lib@1.0.0")
+	statement.Dataset = new(artifact.CrowdsourcedDataset)
+	statement.Confidence = new(0.5)
+	pathPatternStatement, ok := database.NewDatasetPathPatternStatement(statement)
+	require.True(t, ok)
+	require.NoError(t, db.Create(&pathPatternStatement).Error)
+	celStatement := database.NewDatasetCELStatement(artifact.CrowdsourcedDataset, schemas.CELVEXStatement{CELExpression: testExpression("CVE-2026-1002"), Status: schemas.StatusAffected, ActionStatement: new("update"), Confidence: new(0.25)})
+	require.NoError(t, db.Create(&celStatement).Error)
+
+	require.NoError(t, server.PublishArtifacts())
+
+	dir, integrity := extractArchive(t, server.archivePath("datasets/crowdsourced"))
+	statements := readGobFile[schemas.PathPatternVEXStatement](t, dir, integrity, artifact.DatasetStatementsFile)
+	require.Len(t, statements, 1)
+	assert.Equal(t, artifact.CrowdsourcedDataset, *statements[0].Dataset)
+	assert.InDelta(t, 0.5, *statements[0].Confidence, 1e-9)
+	celStatements := readGobFile[schemas.CELVEXStatement](t, dir, integrity, artifact.CELStatementsFile)
+	require.Len(t, celStatements, 1)
+	assert.InDelta(t, 0.25, *celStatements[0].Confidence, 1e-9)
+	assert.Equal(t, []artifact.TableIntegrity{artifact.StatementsIntegrity(statements), artifact.CELStatementsIntegrity(celStatements)}, integrity.TableIntegrity)
+
+	require.NoError(t, db.Model(&celStatement).Update("confidence", 0.75).Error)
+	require.NoError(t, server.PublishArtifacts())
+
+	dir, integrity = extractArchive(t, server.diffPath("datasets/crowdsourced"))
+	assert.Empty(t, readGobFile[schemas.PathPatternVEXStatement](t, dir, integrity, artifact.UpsertedFile))
+	upsertedCEL := readGobFile[schemas.CELVEXStatement](t, dir, integrity, artifact.UpsertedCELFile)
+	require.Len(t, upsertedCEL, 1)
+	assert.InDelta(t, 0.75, *upsertedCEL[0].Confidence, 1e-9)
+	assert.Empty(t, readGobFile[artifact.StatementKey](t, dir, integrity, artifact.DeletedFile))
 }
 
 func TestPublishArtifacts_RemovesTheArchiveOfADatasetWithoutStatements(t *testing.T) {
@@ -198,10 +231,6 @@ func TestGetDatasetArchive(t *testing.T) {
 	response = get("/artifacts/datasets/rancher", http.Header{"If-None-Match": {etag}})
 	assert.Equal(t, http.StatusNotModified, response.StatusCode)
 
-	response = get("/artifacts/recommendations", nil)
-	require.Equal(t, http.StatusOK, response.StatusCode)
-	assert.Equal(t, `"`+fileVersion(t, server.archivePath(recommendationsArchive))+`"`, response.Header.Get("ETag"))
-
 	assert.Equal(t, http.StatusNotFound, get("/artifacts/datasets/nodejs", nil).StatusCode)
 }
 
@@ -238,7 +267,7 @@ func TestGetDatasetDiff(t *testing.T) {
 	require.Equal(t, http.StatusOK, response.StatusCode)
 	assert.Equal(t, `"`+fileVersion(t, server.archivePath("datasets/rancher"))+`"`, response.Header.Get("ETag"), "the version the instance reaches")
 
-	for _, path := range []string{"/artifacts/datasets/rancher/diff?from=other", "/artifacts/datasets/rancher/diff", "/artifacts/recommendations/diff?from=" + previousVersion} {
+	for _, path := range []string{"/artifacts/datasets/rancher/diff?from=other", "/artifacts/datasets/rancher/diff", "/artifacts/datasets/crowdsourced/diff?from=" + previousVersion} {
 		assert.Equal(t, http.StatusNotFound, get(path, nil).StatusCode, path)
 	}
 }
@@ -248,7 +277,7 @@ func TestSecurity_ArtifactsRequireSignedInstance(t *testing.T) {
 	createDatasetStatement(t, e, "rancher", rancherStatement("CVE-2026-1001", "pkg:npm/lib@1.0.0"))
 	require.NoError(t, server.PublishArtifacts())
 
-	for _, path := range []string{"/artifacts/datasets", "/artifacts/datasets/rancher", "/artifacts/datasets/rancher/diff?from=x", "/artifacts/recommendations", "/artifacts/recommendations/diff?from=x"} {
+	for _, path := range []string{"/artifacts/datasets", "/artifacts/datasets/rancher", "/artifacts/datasets/rancher/diff?from=x"} {
 		response := serve(e, newRequest(http.MethodGet, path, ""))
 		assert.Equal(t, http.StatusUnauthorized, response.Code, path)
 	}

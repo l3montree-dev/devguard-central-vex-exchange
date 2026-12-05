@@ -46,5 +46,6 @@ func PathPatternStatementOfCEL(statement schemas.CELVEXStatement) (schemas.PathP
 		ImpactStatement: statement.ImpactStatement,
 		ActionStatement: statement.ActionStatement,
 		ImportTime:      statement.ImportTime,
+		Confidence:      statement.Confidence,
 	}, true
 }

@@ -51,8 +51,6 @@ func (server *Server) RegisterRoutes(e *echo.Echo) {
 	instanceRoutes.GET("/artifacts/datasets", server.ListDatasetArchives)
 	instanceRoutes.GET("/artifacts/datasets/:dataset", server.GetDatasetArchive)
 	instanceRoutes.GET("/artifacts/datasets/:dataset/diff", server.GetDatasetDiff)
-	instanceRoutes.GET("/artifacts/recommendations", server.GetRecommendationsArchive)
-	instanceRoutes.GET("/artifacts/recommendations/diff", server.GetRecommendationsDiff)
 }
 
 // only for the API docs, echo writes this body for every error
