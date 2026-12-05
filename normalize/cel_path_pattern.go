@@ -49,3 +49,17 @@ func PathPatternStatementOfCEL(statement schemas.CELVEXStatement) (schemas.PathP
 		Confidence:      statement.Confidence,
 	}, true
 }
+
+// The one definition of a CEL statement that is a path pattern statement, the exchange and the instances store the
+// same pattern for it. The statement still has to be validated.
+func PathPatternStatementOfCELStatement(statement schemas.CELVEXStatement) (schemas.PathPatternVEXStatement, bool) {
+	normalized, err := CELStatement(statement)
+	if err != nil {
+		return schemas.PathPatternVEXStatement{}, false
+	}
+	pathPatternStatement, ok := PathPatternStatementOfCEL(normalized)
+	if !ok {
+		return schemas.PathPatternVEXStatement{}, false
+	}
+	return PathPatternStatement(pathPatternStatement), true
+}

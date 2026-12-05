@@ -81,7 +81,7 @@ func validStatements(instanceID uuid.UUID, submission schemas.VEXSubmission, imp
 			dropped++
 			continue
 		}
-		if pathPatternStatement, ok := normalize.PathPatternStatementOfCEL(statement); ok {
+		if pathPatternStatement, ok := normalize.PathPatternStatementOfCELStatement(statement); ok {
 			acceptPathPatternStatement(pathPatternStatement)
 			continue
 		}

@@ -89,3 +89,17 @@ func TestPathPatternStatementOfCEL_LongExpressionsAreWrapped(t *testing.T) {
 	assert.Equal(t, "CVE-2026-1001", converted.Vulnerability)
 	assert.Equal(t, schemas.PathPattern{schemas.PathElement(product), "*", "pkg:deb/debian/krb5@1.20"}, converted.PathPattern)
 }
+
+func TestPathPatternStatementOfCELStatement_NormalizesExpressionAndPattern(t *testing.T) {
+	statement, ok := PathPatternStatementOfCELStatement(schemas.CELVEXStatement{
+		CELExpression: `vuln.cveId == "CVE-2026-1001" && matchesPattern(vuln, ["*", "pkg:npm/%40scope/lib@1.0.0"])`,
+		Status:        schemas.StatusNotAffected,
+		Justification: new(schemas.JustificationVulnerableCodeNotInExecutePath),
+	})
+	require.True(t, ok)
+	assert.Equal(t, "CVE-2026-1001", statement.Vulnerability)
+	assert.Equal(t, PathPatternStatement(schemas.PathPatternVEXStatement{PathPattern: schemas.PathPattern{"*", "pkg:npm/%40scope/lib@1.0.0"}}).PathPattern, statement.PathPattern)
+
+	_, ok = PathPatternStatementOfCELStatement(schemas.CELVEXStatement{CELExpression: `vuln.cveId == "CVE-2026-1001" && vuln.depth > 1`, Status: schemas.StatusAffected})
+	assert.False(t, ok)
+}
