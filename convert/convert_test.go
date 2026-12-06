@@ -193,6 +193,62 @@ func TestCycloneDX(t *testing.T) {
 	}, statements, "a justification without VEX counterpart is only kept in the impact statement")
 }
 
+func TestCycloneDX_DevGuardVulnerabilityPaths(t *testing.T) {
+	statements, err := Document([]byte(`{
+		"bomFormat": "CycloneDX",
+		"metadata": {"component": {"type": "application", "name": "app", "purl": "pkg:devguard/app@main"}},
+		"vulnerabilities": [{
+			"id": "CVE-2026-1001",
+			"affects": [{"ref": "pkg:npm/lib@1.2.3"}],
+			"analysis": {"state": "not_affected", "justification": "code_not_reachable"},
+			"properties": [
+				{"name": "devguard:vulnerabilityPath", "value": "[\"pkg:npm/a@1.0.0\",\"pkg:npm/lib@1.2.3\"]"},
+				{"name": "devguard:vulnerabilityPath", "value": "[\"pkg:npm/lib@1.2.3\"]"}
+			]
+		}]
+	}`))
+
+	require.NoError(t, err)
+	patterns := make([]schemas.PathPattern, len(statements))
+	for i, statement := range statements {
+		patterns[i] = statement.PathPattern
+	}
+	assert.Equal(t, []schemas.PathPattern{
+		{"pkg:devguard/app@main", "pkg:npm/a@1.0.0", "pkg:npm/lib@1.2.3"},
+		{"pkg:devguard/app@main", "pkg:npm/lib@1.2.3"},
+	}, patterns, "the paths DevGuard decided on, anchored at the product, replace the component of the product")
+}
+
+func TestCSAF_DevGuardExportsExactPaths(t *testing.T) {
+	document := func(generator string) string {
+		return `{
+			"document": {"category": "csaf_vex", "tracking": {"generator": {"engine": {"name": "` + generator + `"}}}},
+			"product_tree": {
+				"full_product_names": [{"name": "app", "product_id": "pkg:devguard/app@main"}],
+				"relationships": [
+					{"category": "default_component_of", "full_product_name": {"name": "a in app", "product_id": "a-in-app", "product_identification_helper": {"purl": "pkg:npm/a@1.0.0"}}, "product_reference": "a", "relates_to_product_reference": "pkg:devguard/app@main"},
+					{"category": "default_component_of", "full_product_name": {"name": "lib in a", "product_id": "lib-in-a"}, "product_reference": "lib", "relates_to_product_reference": "a-in-app"}
+				],
+				"branches": [
+					{"category": "product_name", "name": "a", "product": {"name": "a", "product_id": "a", "product_identification_helper": {"purl": "pkg:npm/a@1.0.0"}}},
+					{"category": "product_name", "name": "lib", "product": {"name": "lib", "product_id": "lib", "product_identification_helper": {"purl": "pkg:npm/lib@1.2.3"}}}
+				]
+			},
+			"vulnerabilities": [{"cve": "CVE-2026-1001", "flags": [{"label": "vulnerable_code_not_present", "product_ids": ["lib-in-a"]}], "product_status": {"known_not_affected": ["lib-in-a"]}}]
+		}`
+	}
+
+	statements, err := Document([]byte(document("DevGuard CSAF Generator")))
+	require.NoError(t, err)
+	require.Len(t, statements, 1)
+	assert.Equal(t, schemas.PathPattern{"pkg:devguard/app@main", "pkg:npm/a@1.0.0", "pkg:npm/lib@1.2.3"}, statements[0].PathPattern, "the chain is the dependency path")
+
+	statements, err = Document([]byte(document("another generator")))
+	require.NoError(t, err)
+	require.Len(t, statements, 1)
+	assert.Equal(t, schemas.PathPattern{"pkg:devguard/app@main", "*", "pkg:npm/lib@1.2.3"}, statements[0].PathPattern, "the component applies on every path of the product")
+}
+
 func TestDocument_RejectsOtherDocuments(t *testing.T) {
 	_, err := Document([]byte(`{"name": "VEX Hub", "versions": []}`))
 	assert.ErrorIs(t, err, ErrUnknownFormat)

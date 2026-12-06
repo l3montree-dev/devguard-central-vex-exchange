@@ -1,6 +1,8 @@
 package convert
 
 import (
+	"encoding/json"
+
 	cdx "github.com/CycloneDX/cyclonedx-go"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/schemas"
 )
@@ -79,25 +81,58 @@ func CycloneDX(bom *cdx.BOM) []schemas.VEXStatement {
 			if len(component) < 4 || component[:4] != "pkg:" {
 				continue
 			}
-			pattern := schemas.PathPattern{pathElement(component)}
-			if product != "" && product != component {
-				pattern = pathPattern(product, component)
+			patterns := devGuardVulnerabilityPaths(vulnerability, product)
+			if len(patterns) == 0 {
+				pattern := schemas.PathPattern{pathElement(component)}
+				if product != "" && product != component {
+					pattern = pathPattern(product, component)
+				}
+				patterns = []schemas.PathPattern{pattern}
 			}
 
-			statement := schemas.VEXStatement{
-				Vulnerability:   new(name),
-				PathPattern:     pattern,
-				Status:          status,
-				Justification:   justification(status, label),
-				ImpactStatement: nonEmpty(vulnerability.Analysis.Detail),
-				Timestamp:       timestamp,
+			for _, pattern := range patterns {
+				statement := schemas.VEXStatement{
+					Vulnerability:   new(name),
+					PathPattern:     pattern,
+					Status:          status,
+					Justification:   justification(status, label),
+					ImpactStatement: nonEmpty(vulnerability.Analysis.Detail),
+					Timestamp:       timestamp,
+				}
+				if status == schemas.StatusAffected {
+					statement.ImpactStatement = nil
+					statement.ActionStatement = nonEmpty(vulnerability.Analysis.Detail)
+				}
+				statements = append(statements, statement)
 			}
-			if status == schemas.StatusAffected {
-				statement.ImpactStatement = nil
-				statement.ActionStatement = nonEmpty(vulnerability.Analysis.Detail)
-			}
-			statements = append(statements, statement)
 		}
 	}
 	return statements
+}
+
+// DevGuard states the dependency paths it decided a vulnerability on, a BOM only names the vulnerable component. A path
+// starts below the product, which is the artifact, so the product anchors the pattern at the root of the path.
+func devGuardVulnerabilityPaths(vulnerability cdx.Vulnerability, product string) []schemas.PathPattern {
+	if vulnerability.Properties == nil {
+		return nil
+	}
+	var patterns []schemas.PathPattern
+	for _, property := range *vulnerability.Properties {
+		if property.Name != "devguard:vulnerabilityPath" {
+			continue
+		}
+		var path []string
+		if json.Unmarshal([]byte(property.Value), &path) != nil || len(path) == 0 {
+			continue
+		}
+		var pattern schemas.PathPattern
+		if product != "" {
+			pattern = append(pattern, pathElement(product))
+		}
+		for _, element := range path {
+			pattern = append(pattern, pathElement(element))
+		}
+		patterns = append(patterns, pattern)
+	}
+	return patterns
 }

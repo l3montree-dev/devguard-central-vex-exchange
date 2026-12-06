@@ -8,6 +8,8 @@ import (
 	"github.com/l3montree-dev/devguard-central-vex-exchange/schemas"
 )
 
+const devGuardCSAFGenerator = "DevGuard CSAF Generator"
+
 // a product that is a component of another product, declared by a chain of relationships, becomes
 // [root product, *, component]
 func CSAF(advisory *gocsaf.Advisory) []schemas.VEXStatement {
@@ -55,21 +57,49 @@ func CSAF(advisory *gocsaf.Advisory) []schemas.VEXStatement {
 			addProduct(relationship.FullProductName)
 		}
 	}
-	rootAndComponent := func(productID string) (string, string) {
+	// the components from the root product to the product, the depth limit stops cyclic relationships
+	chain := func(productID string) []string {
 		relationship, ok := parents[productID]
 		if !ok {
-			return purls[productID], ""
+			return []string{purls[productID]}
 		}
+		components := []string{purls[relationship[0]]}
 		root := relationship[1]
-		// the depth limit stops cyclic relationships
 		for range 32 {
 			next, ok := parents[root]
 			if !ok {
 				break
 			}
+			components = append(components, purls[next[0]])
 			root = next[1]
 		}
-		return purls[root], purls[relationship[0]]
+		components = append(components, purls[root])
+		slices.Reverse(components)
+		return components
+	}
+	// DevGuard exports the dependency path of a vuln as chain of relationships, so it is matched exactly. Other sources
+	// declare a component of a product, which applies on every path from the product to the component.
+	exactPaths := advisory.Document != nil && advisory.Document.Tracking != nil && advisory.Document.Tracking.Generator != nil &&
+		advisory.Document.Tracking.Generator.Engine != nil && advisory.Document.Tracking.Generator.Engine.Name != nil &&
+		*advisory.Document.Tracking.Generator.Engine.Name == devGuardCSAFGenerator
+	patternOf := func(productID string) schemas.PathPattern {
+		components := chain(productID)
+		root, component := components[0], components[len(components)-1]
+		switch {
+		case root == "":
+			return nil
+		case len(components) == 1:
+			return pathPattern(root, "")
+		case !exactPaths:
+			return pathPattern(root, component)
+		case slices.Contains(components, ""):
+			return nil
+		}
+		pattern := make(schemas.PathPattern, len(components))
+		for i, component := range components {
+			pattern[i] = pathElement(component)
+		}
+		return pattern
 	}
 
 	var timestamp *string
@@ -127,8 +157,8 @@ func CSAF(advisory *gocsaf.Advisory) []schemas.VEXStatement {
 			schemas.StatusUnderInvestigation: vulnerability.ProductStatus.UnderInvestigation,
 		} {
 			forProducts(products, func(productID string) {
-				product, component := rootAndComponent(productID)
-				if product == "" {
+				pattern := patternOf(productID)
+				if pattern == nil {
 					return
 				}
 				impact, label := impacts[productID], flags[productID]
@@ -144,7 +174,7 @@ func CSAF(advisory *gocsaf.Advisory) []schemas.VEXStatement {
 				}
 				statement := schemas.VEXStatement{
 					Vulnerability:   new(name),
-					PathPattern:     pathPattern(product, component),
+					PathPattern:     pattern,
 					Status:          status,
 					Justification:   justification(status, label),
 					ImpactStatement: nonEmpty(impact),
