@@ -112,13 +112,7 @@ func TestVulnerabilityOfCELExpression(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := VulnerabilityOfCELExpression(tc.expr)
-			assert.Equal(t, tc.expected, got)
-
-			// both functions derive the scope the same way
-			if normalized, err := NormalizeCELExpression(tc.expr); err == nil {
-				assert.Equal(t, tc.expected, normalized.Vulnerability)
-			}
+			assert.Equal(t, tc.expected, VulnerabilityOfCELExpression(tc.expr))
 		})
 	}
 }

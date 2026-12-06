@@ -19,7 +19,6 @@ var celParseEnv = sync.OnceValues(func() (*cel.Env, error) {
 
 type NormalizedCELExpression struct {
 	CELExpression string
-	Vulnerability *string
 }
 
 func NormalizeCELExpression(celExpression string) (NormalizedCELExpression, error) {
@@ -58,7 +57,7 @@ func NormalizeCELExpression(celExpression string) (NormalizedCELExpression, erro
 		return NormalizedCELExpression{}, fmt.Errorf("could not print CEL expression: %w", err)
 	}
 
-	return NormalizedCELExpression{CELExpression: normalized, Vulnerability: vulnerabilityOf(root)}, nil
+	return NormalizedCELExpression{CELExpression: normalized}, nil
 }
 
 func VulnerabilityOfCELExpression(celExpression string) *string {
