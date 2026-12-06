@@ -8,10 +8,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func normalizedCELStatement(t *testing.T, expression string) schemas.CELVEXStatement {
+func normalizedStatement(t *testing.T, expression string) schemas.VEXStatement {
 	t.Helper()
-	statement, err := CELStatement(schemas.CELVEXStatement{
-		CELExpression:   expression,
+	statement, err := Statement(schemas.VEXStatement{
+		CELExpression:   new(expression),
 		Status:          schemas.StatusNotAffected,
 		Justification:   new(schemas.JustificationVulnerableCodeNotInExecutePath),
 		ImpactStatement: new("not reachable"),
@@ -20,48 +20,47 @@ func normalizedCELStatement(t *testing.T, expression string) schemas.CELVEXState
 	return statement
 }
 
-func TestPathPatternStatementOfCEL(t *testing.T) {
-	statement := normalizedCELStatement(t, `vuln.cveId == "CVE-2026-1001" && matchesPattern(vuln, ["pkg:oci/image@>=1.0.0", "*", "pkg:npm/lib@1.2.3"])`)
+func TestStatement_ConvertsAPathPatternRule(t *testing.T) {
+	statement := normalizedStatement(t, `vuln.cveId == "CVE-2026-1001" && matchesPattern(vuln, ["pkg:oci/image@>=1.0.0", "*", "pkg:npm/lib@1.2.3"])`)
 
-	converted, ok := PathPatternStatementOfCEL(statement)
-
-	require.True(t, ok)
-	assert.Equal(t, schemas.PathPatternVEXStatement{
-		Vulnerability:   "CVE-2026-1001",
+	assert.Equal(t, schemas.VEXStatement{
+		Vulnerability:   new("CVE-2026-1001"),
 		PathPattern:     schemas.PathPattern{"pkg:oci/image@>=1.0.0", "*", "pkg:npm/lib@1.2.3"},
 		Status:          schemas.StatusNotAffected,
-		Justification:   statement.Justification,
-		ImpactStatement: statement.ImpactStatement,
-	}, converted)
+		Justification:   new(schemas.JustificationVulnerableCodeNotInExecutePath),
+		ImpactStatement: new("not reachable"),
+	}, statement)
 }
 
-func TestPathPatternStatementOfCEL_UnescapesStrings(t *testing.T) {
-	statement := normalizedCELStatement(t, `vuln.cveId == 'CVE-2026-1001' && matchesPattern(vuln, ["pkg:npm/lib@1.2.3?note=\"a\\b"])`)
+func TestPathPatternOfCELExpression_UnescapesStrings(t *testing.T) {
+	normalized, err := NormalizeCELExpression(`vuln.cveId == 'CVE-2026-1001' && matchesPattern(vuln, ["pkg:npm/lib@1.2.3?note=\"a\\b"])`)
+	require.NoError(t, err)
 
-	converted, ok := PathPatternStatementOfCEL(statement)
+	_, pathPattern, ok := pathPatternOfCELExpression(normalized.CELExpression)
 
 	require.True(t, ok)
-	assert.Equal(t, schemas.PathPattern{`pkg:npm/lib@1.2.3?note="a\b`}, converted.PathPattern)
+	assert.Equal(t, schemas.PathPattern{`pkg:npm/lib@1.2.3?note="a\b`}, pathPattern)
 }
 
 // the conversion only matches the format the normalization prints, so this test fails if the normalization
 // starts to sort the operands differently or to print them in another format
-func TestPathPatternStatementOfCEL_NormalizationPutsMatchesPatternFirst(t *testing.T) {
+func TestStatement_NormalizationPutsMatchesPatternFirst(t *testing.T) {
 	for _, expression := range []string{
 		`vuln.cveId == "CVE-2026-1001" && matchesPattern(vuln, ["pkg:npm/lib@1.2.3"])`,
 		`matchesPattern(vuln, ["pkg:npm/lib@1.2.3"]) && vuln.cveId == "CVE-2026-1001"`,
 	} {
 		t.Run(expression, func(t *testing.T) {
-			converted, ok := PathPatternStatementOfCEL(normalizedCELStatement(t, expression))
+			statement := normalizedStatement(t, expression)
 
-			require.True(t, ok)
-			assert.Equal(t, "CVE-2026-1001", converted.Vulnerability)
-			assert.Equal(t, schemas.PathPattern{"pkg:npm/lib@1.2.3"}, converted.PathPattern)
+			require.True(t, statement.IsPathPattern())
+			assert.Equal(t, new("CVE-2026-1001"), statement.Vulnerability)
+			assert.Equal(t, schemas.PathPattern{"pkg:npm/lib@1.2.3"}, statement.PathPattern)
+			assert.Nil(t, statement.CELExpression)
 		})
 	}
 }
 
-func TestPathPatternStatementOfCEL_OtherExpressionsStayCEL(t *testing.T) {
+func TestStatement_OtherExpressionsStayCEL(t *testing.T) {
 	expressions := map[string]string{
 		"further condition":         `vuln.cveId == "CVE-2026-1001" && matchesPattern(vuln, ["pkg:npm/lib@1.2.3"]) && vuln.depth > 1`,
 		"no vulnerability":          `matchesPattern(vuln, ["pkg:npm/lib@1.2.3"])`,
@@ -72,34 +71,29 @@ func TestPathPatternStatementOfCEL_OtherExpressionsStayCEL(t *testing.T) {
 	}
 	for name, expression := range expressions {
 		t.Run(name, func(t *testing.T) {
-			_, ok := PathPatternStatementOfCEL(normalizedCELStatement(t, expression))
-			assert.False(t, ok)
+			statement := normalizedStatement(t, expression)
+			assert.False(t, statement.IsPathPattern())
+			assert.NotNil(t, statement.CELExpression)
+			assert.Nil(t, statement.Vulnerability)
 		})
 	}
 }
 
-func TestPathPatternStatementOfCEL_LongExpressionsAreWrapped(t *testing.T) {
+func TestPathPatternOfCELExpression_LongExpressionsAreWrapped(t *testing.T) {
 	product := "pkg:oci/mirrored-cloud-provider-vsphere-csi-release-driver@*?repository_url=index.docker.io/rancher/mirrored-cloud-provider-vsphere-csi-release-driver"
-	statement := normalizedCELStatement(t, `vuln.cveId == "CVE-2026-1001" && matchesPattern(vuln, ["`+product+`", "*", "pkg:deb/debian/krb5@1.20"])`)
-	require.Contains(t, statement.CELExpression, "\n", "the normalization wraps the expression")
+	normalized, err := NormalizeCELExpression(`vuln.cveId == "CVE-2026-1001" && matchesPattern(vuln, ["` + product + `", "*", "pkg:deb/debian/krb5@1.20"])`)
+	require.NoError(t, err)
+	require.Contains(t, normalized.CELExpression, "\n", "the normalization wraps the expression")
 
-	converted, ok := PathPatternStatementOfCEL(statement)
+	vulnerability, pathPattern, ok := pathPatternOfCELExpression(normalized.CELExpression)
 
 	require.True(t, ok)
-	assert.Equal(t, "CVE-2026-1001", converted.Vulnerability)
-	assert.Equal(t, schemas.PathPattern{schemas.PathElement(product), "*", "pkg:deb/debian/krb5@1.20"}, converted.PathPattern)
+	assert.Equal(t, "CVE-2026-1001", vulnerability)
+	assert.Equal(t, schemas.PathPattern{schemas.PathElement(product), "*", "pkg:deb/debian/krb5@1.20"}, pathPattern)
 }
 
-func TestPathPatternStatementOfCELStatement_NormalizesExpressionAndPattern(t *testing.T) {
-	statement, ok := PathPatternStatementOfCELStatement(schemas.CELVEXStatement{
-		CELExpression: `vuln.cveId == "CVE-2026-1001" && matchesPattern(vuln, ["*", "pkg:npm/%40scope/lib@1.0.0"])`,
-		Status:        schemas.StatusNotAffected,
-		Justification: new(schemas.JustificationVulnerableCodeNotInExecutePath),
-	})
-	require.True(t, ok)
-	assert.Equal(t, "CVE-2026-1001", statement.Vulnerability)
-	assert.Equal(t, PathPatternStatement(schemas.PathPatternVEXStatement{PathPattern: schemas.PathPattern{"*", "pkg:npm/%40scope/lib@1.0.0"}}).PathPattern, statement.PathPattern)
+func TestStatement_NormalizesThePatternOfAConvertedRule(t *testing.T) {
+	statement := normalizedStatement(t, `vuln.cveId == "CVE-2026-1001" && matchesPattern(vuln, ["*", "pkg:npm/%40scope/lib@1.0.0"])`)
 
-	_, ok = PathPatternStatementOfCELStatement(schemas.CELVEXStatement{CELExpression: `vuln.cveId == "CVE-2026-1001" && vuln.depth > 1`, Status: schemas.StatusAffected})
-	assert.False(t, ok)
+	assert.Equal(t, PathPattern(schemas.PathPattern{"*", "pkg:npm/%40scope/lib@1.0.0"}), statement.PathPattern)
 }

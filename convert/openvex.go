@@ -9,8 +9,8 @@ import (
 
 var statuses = []schemas.Status{schemas.StatusNotAffected, schemas.StatusAffected, schemas.StatusFixed, schemas.StatusUnderInvestigation}
 
-func OpenVEX(doc *vex.VEX) []schemas.PathPatternVEXStatement {
-	var statements []schemas.PathPatternVEXStatement
+func OpenVEX(doc *vex.VEX) []schemas.VEXStatement {
+	var statements []schemas.VEXStatement
 	for _, statement := range doc.Statements {
 		vulnerability := vulnerabilityName(string(statement.Vulnerability.Name))
 		if vulnerability == "" {
@@ -37,8 +37,8 @@ func OpenVEX(doc *vex.VEX) []schemas.PathPatternVEXStatement {
 				}
 			}
 			for _, pattern := range patterns {
-				statements = append(statements, schemas.PathPatternVEXStatement{
-					Vulnerability:   vulnerability,
+				statements = append(statements, schemas.VEXStatement{
+					Vulnerability:   new(vulnerability),
 					PathPattern:     pattern,
 					Status:          status,
 					Justification:   justification(status, string(statement.Justification)),

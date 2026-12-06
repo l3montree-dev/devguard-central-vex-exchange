@@ -165,31 +165,28 @@ func (server *Server) PublishArtifacts() error {
 // a prune run of a collector renews every import time, with it the archive and its diff would change completely
 // although the data did not
 func (server *Server) publishDataset(name, dataset string) error {
-	statements, celStatements, err := database.GetDatasetStatements(server.db, dataset)
+	statements, err := database.GetDatasetStatements(server.db, dataset)
 	if err != nil {
 		return fmt.Errorf("could not load the statements: %w", err)
 	}
 	for i := range statements {
 		statements[i].ImportTime = time.Time{}
 	}
-	for i := range celStatements {
-		celStatements[i].ImportTime = time.Time{}
-	}
-	return server.publishArchive(name, statements, celStatements)
+	return server.publishArchive(name, statements)
 }
 
 // the archives are built next to their destination, a rename within one file system is atomic
-func (server *Server) publishArchive(name string, statements []schemas.PathPatternVEXStatement, celStatements []schemas.CELVEXStatement) error {
+func (server *Server) publishArchive(name string, statements []schemas.VEXStatement) error {
 	dir, err := os.MkdirTemp(server.artifactDir, ".publish-")
 	if err != nil {
 		return fmt.Errorf("could not create a temporary directory: %w", err)
 	}
 	defer os.RemoveAll(dir)
 
-	tables := []artifact.TableIntegrity{artifact.StatementsIntegrity(statements), artifact.CELStatementsIntegrity(celStatements)}
+	tables := []artifact.TableIntegrity{artifact.StatementsIntegrity(statements)}
 	// no import timestamp, an archive of the same content has to be the same
 	archivePath, err := writeArchive(filepath.Join(dir, "archive"), artifact.Integrity{TableIntegrity: tables},
-		gobFile(artifact.DatasetStatementsFile, statements), gobFile(artifact.CELStatementsFile, celStatements))
+		gobFile(artifact.DatasetStatementsFile, statements))
 	if err != nil {
 		return err
 	}
@@ -212,19 +209,14 @@ func (server *Server) publishArchive(name string, statements []schemas.PathPatte
 		if err := artifact.UntarZst(server.archivePath(name), previousDir); err != nil {
 			return fmt.Errorf("could not read the previous version: %w", err)
 		}
-		previousStatements, err := readGobItemsIfExists[schemas.PathPatternVEXStatement](previousDir, artifact.DatasetStatementsFile)
+		previousStatements, err := readGobItemsIfExists[schemas.VEXStatement](previousDir, artifact.DatasetStatementsFile)
 		if err != nil {
 			return fmt.Errorf("could not read the previous version: %w", err)
 		}
-		previousCELStatements, err := readGobItemsIfExists[schemas.CELVEXStatement](previousDir, artifact.CELStatementsFile)
-		if err != nil {
-			return fmt.Errorf("could not read the previous version: %w", err)
-		}
-		upserted, deleted := artifact.Diff(previousStatements, statements, artifact.KeyOfStatement)
-		upsertedCEL, deletedCEL := artifact.Diff(previousCELStatements, celStatements, artifact.KeyOfCELStatement)
+		upserted, deleted := artifact.Diff(previousStatements, statements)
 		integrity := artifact.Integrity{TableIntegrity: tables, FromVersion: previous.version}
 		if diffPath, err = writeArchive(filepath.Join(dir, "diff"), integrity,
-			gobFile(artifact.UpsertedFile, upserted), gobFile(artifact.UpsertedCELFile, upsertedCEL), gobFile(artifact.DeletedFile, append(deleted, deletedCEL...))); err != nil {
+			gobFile(artifact.UpsertedFile, upserted), gobFile(artifact.DeletedFile, deleted)); err != nil {
 			return err
 		}
 		next.diff = &publishedDiff{fromVersion: previous.version}
@@ -433,7 +425,7 @@ func (server *Server) ListDatasetArchives(ctx echo.Context) error {
 //
 //	@ID				getDatasetArchive
 //	@Summary		Download the archive of a dataset
-//	@Description	A tar.zst archive with the path pattern and the CEL statements of the dataset as gob streams and an integrity file. The dataset global-crowdsourced-vexing holds the statements the instances voted for, with the result of the vote as confidence. The ETag is the sha256 of the archive, it only changes with the content. If the exchange signs its archives, the signature is in the X-Artifact-Signature header.
+//	@Description	A tar.zst archive with the statements of the dataset as gob stream and an integrity file. The dataset global-crowdsourced-vexing holds the statements the instances voted for, with the result of the vote as confidence. The ETag is the sha256 of the archive, it only changes with the content. If the exchange signs its archives, the signature is in the X-Artifact-Signature header.
 //	@Tags			artifacts
 //	@Produce		application/zstd
 //	@Param			dataset			path		string	true	"dataset"

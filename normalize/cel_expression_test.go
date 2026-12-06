@@ -90,7 +90,7 @@ func TestNormalizeCELExpression_RejectsInvalidInput(t *testing.T) {
 	}
 }
 
-func TestCVEScope(t *testing.T) {
+func TestVulnerabilityOfCELExpression(t *testing.T) {
 	cases := []struct {
 		name     string
 		expr     string
@@ -112,12 +112,12 @@ func TestCVEScope(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := CVEScopeOfCELExpression(tc.expr)
+			got := VulnerabilityOfCELExpression(tc.expr)
 			assert.Equal(t, tc.expected, got)
 
 			// both functions derive the scope the same way
 			if normalized, err := NormalizeCELExpression(tc.expr); err == nil {
-				assert.Equal(t, tc.expected, normalized.CVEScope)
+				assert.Equal(t, tc.expected, normalized.Vulnerability)
 			}
 		})
 	}

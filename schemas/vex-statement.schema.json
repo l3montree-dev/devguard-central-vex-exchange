@@ -1,0 +1,248 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://api.exploitability-exchange.org/schemas/vex-statement.schema.json",
+  "title": "VEX statement",
+  "description": "One VEX statement, either about a vulnerability on the dependency paths matched by a path pattern or under a DevGuard CEL expression.\n\nA path pattern statement comes from an upstream dataset (e.g. a vendor's OpenVEX documents) or from a DevGuard instance whose rule has the form vuln.cveId == \"<id>\" && matchesPattern(vuln, [...]), the exchange converts such CEL statements. Path patterns only contain purls and wildcards, so the statement generalizes across applications. A regular VEX statement is transformed into the path pattern [<product>, \"*\", <subcomponent>], or [<product>, \"*\"] if it names no subcomponent.\n\nEvery other DevGuard rule is a CEL statement, e.g. rules without a single vulnerability, without matchesPattern, or with further conditions. The expression is evaluated against a variable vuln (cveId, vulnerabilityPath, artifactPurls, ...) in the DevGuard VEX CEL environment, which provides matchesPattern(vuln, [...]). CEL statements are not pinned to a dependency tree.",
+  "type": "object",
+  "required": [
+    "status",
+    "import_time"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "vulnerability": {
+      "type": "string",
+      "minLength": 1,
+      "examples": [
+        "CVE-2019-11840",
+        "SUSE-2025-1234",
+        "BDSA-2025-0719"
+      ],
+      "description": "The vulnerability of a path pattern statement."
+    },
+    "path_pattern": {
+      "$ref": "#/$defs/path_pattern"
+    },
+    "cel_expression": {
+      "description": "The condition the statement applies under, as submitted by the instance. Statements are identified by the normalized expression, so expressions only differing in the order of && and || operands are the same.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "examples": [
+        "vuln.cveId in [\"CVE-2026-1001\", \"CVE-2026-1002\"] && matchesPattern(vuln, [\"*\", \"pkg:npm/example-lib\"])",
+        "matchesPattern(vuln, [\"*\", \"pkg:golang/golang.org/x/crypto@<0.17.0\"]) && vuln.cveId.startsWith(\"GO-\")"
+      ]
+    },
+    "dataset": {
+      "description": "The upstream dataset the statement was taken from. Missing for statements of DevGuard instances.",
+      "type": "string",
+      "minLength": 1,
+      "examples": [
+        "rancher"
+      ]
+    },
+    "status": {
+      "$ref": "#/$defs/status"
+    },
+    "justification": {
+      "$ref": "#/$defs/justification"
+    },
+    "impact_statement": {
+      "type": "string",
+      "minLength": 1
+    },
+    "action_statement": {
+      "description": "What consumers of an affected product should do.",
+      "type": "string",
+      "minLength": 1
+    },
+    "import_time": {
+      "description": "When the statement was imported. Only the latest statement per vulnerability and path pattern, or per normalized CEL expression, of a dataset or instance is kept, superseded ones are dropped on import.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "timestamp": {
+      "description": "When the source issued or last changed the statement. Collectors only send the statements of a dataset that are not older than its latest timestamp.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "confidence": {
+      "description": "How likely the statement is true, from 0 to 1, e.g. the result of a reachability analysis or, in the dataset global-crowdsourced-vexing, of the vote. A statement without confidence is authoritative, like the VEX of a vendor.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "vulnerability",
+        "path_pattern"
+      ],
+      "not": {
+        "required": [
+          "cel_expression"
+        ]
+      }
+    },
+    {
+      "required": [
+        "cel_expression"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "vulnerability"
+            ]
+          },
+          {
+            "required": [
+              "path_pattern"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "if": {
+    "properties": {
+      "status": {
+        "const": "not_affected"
+      }
+    }
+  },
+  "then": {
+    "anyOf": [
+      {
+        "required": [
+          "justification"
+        ]
+      },
+      {
+        "required": [
+          "impact_statement"
+        ]
+      }
+    ]
+  },
+  "else": {
+    "not": {
+      "required": [
+        "justification"
+      ]
+    },
+    "if": {
+      "properties": {
+        "status": {
+          "const": "affected"
+        }
+      }
+    },
+    "then": {
+      "required": [
+        "action_statement"
+      ]
+    }
+  },
+  "$defs": {
+    "path_pattern": {
+      "description": "The dependency paths the statement applies to, from the root towards the vulnerable component. The pattern is matched against the suffix of a dependency path. \"*\" matches zero or more path elements. If the first element matches the scanned artifact itself, it is stripped and the rest has to match the whole path.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/path_element"
+      },
+      "examples": [
+        [
+          "pkg:oci/rancher-agent@>=2.9.0,<2.10.0?repository_url=index.docker.io/rancher/rancher-agent",
+          "*",
+          "pkg:golang/golang.org/x/crypto@<0.17.0"
+        ],
+        [
+          "pkg:golang/sigs.k8s.io/krew/site/functions@>=0.4.0",
+          "*"
+        ],
+        [
+          "*",
+          "pkg:npm/example-lib@>=2.0.0,<2.3.1"
+        ]
+      ]
+    },
+    "path_element": {
+      "description": "Either the wildcard \"*\" or a purl. The version of a purl is required and is a semver constraint like >=1.0.0,<2.0.0, an exact version like 1.5.0 or * for every version. Every qualifier of the pattern purl has to be present on the matched purl.",
+      "type": "string",
+      "pattern": "^(\\*|pkg:[a-z0-9.+-]+/[^@\\s]+@[^\\s?#]+(\\?\\S*)?)$",
+      "examples": [
+        "*",
+        "pkg:npm/lib@1.5.0",
+        "pkg:npm/lib@>=1.0.0,<2.0.0",
+        "pkg:golang/lambda-time@*",
+        "pkg:oci/rancher-agent@>=2.9.0,<2.10.0?repository_url=index.docker.io/rancher/rancher-agent"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "not_affected",
+        "affected",
+        "fixed",
+        "under_investigation"
+      ]
+    },
+    "justification": {
+      "type": "string",
+      "enum": [
+        "component_not_present",
+        "vulnerable_code_not_present",
+        "vulnerable_code_not_in_execute_path",
+        "vulnerable_code_cannot_be_controlled_by_adversary",
+        "inline_mitigations_already_exist"
+      ]
+    }
+  },
+  "examples": [
+    {
+      "vulnerability": "CVE-2019-11840",
+      "path_pattern": [
+        "pkg:golang/sigs.k8s.io/krew/site/functions@>=0.4.0",
+        "*"
+      ],
+      "dataset": "rancher",
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "Govulncheck determined that the vulnerable code isn't called",
+      "import_time": "2026-12-02T13:00:00Z"
+    },
+    {
+      "vulnerability": "BDSA-2025-0719",
+      "path_pattern": [
+        "pkg:oci/mirrored-cloud-provider-vsphere-csi-release-driver@>=3.0.0?repository_url=index.docker.io/rancher/mirrored-cloud-provider-vsphere-csi-release-driver",
+        "*",
+        "pkg:deb/debian/krb5@<1.21.0"
+      ],
+      "dataset": "rancher",
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Kerberos/GSSAPI authentication is not used by this component; krb5 is not in the execute path",
+      "import_time": "2026-12-02T13:00:00Z"
+    },
+    {
+      "vulnerability": "CVE-2026-1001",
+      "path_pattern": [
+        "*",
+        "pkg:npm/example-lib@>=2.0.0,<2.3.1"
+      ],
+      "status": "affected",
+      "action_statement": "Upgrade to 2.3.1 or later.",
+      "import_time": "2026-12-02T13:00:00Z"
+    },
+    {
+      "cel_expression": "vuln.cveId in [\"CVE-2026-1001\", \"CVE-2026-1002\"] && matchesPattern(vuln, [\"*\", \"pkg:npm/example-lib\"])",
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The vulnerable parser is only used by the CLI, which is not shipped.",
+      "import_time": "2026-12-02T13:00:00Z"
+    }
+  ]
+}

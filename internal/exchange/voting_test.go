@@ -46,10 +46,10 @@ func createInstance(t *testing.T, db *gorm.DB, name string, trustScore float64, 
 	return instance
 }
 
-func createStatement(t *testing.T, db *gorm.DB, instanceID uuid.UUID, expression string, assessment schemas.Status) database.CrowdsourcedCELStatement {
+func createStatement(t *testing.T, db *gorm.DB, instanceID uuid.UUID, expression string, assessment schemas.Status) database.CrowdsourcedStatement {
 	t.Helper()
-	statement := database.NewCrowdsourcedCELStatement(instanceID, schemas.CELVEXStatement{
-		CELExpression: expression,
+	statement := database.NewCrowdsourcedStatement(instanceID, schemas.VEXStatement{
+		CELExpression: new(expression),
 		Status:        assessment,
 	})
 	require.NoError(t, db.Create(&statement).Error)
@@ -70,31 +70,30 @@ func createVoters(t *testing.T, db *gorm.DB, n int, prefix, expression string, a
 }
 
 type recommendation struct {
-	PathPatternStatement *schemas.PathPatternVEXStatement
-	CELStatement         *schemas.CELVEXStatement
+	PathPatternStatement *schemas.VEXStatement
+	CELStatement         *schemas.VEXStatement
 	Confidence           float64
 }
 
 func getRecommendations(t *testing.T, db *gorm.DB) []recommendation {
 	t.Helper()
-	var pathPatternStatements []database.DatasetPathPatternStatement
-	require.NoError(t, db.Where("dataset = ?", artifact.GlobalCrowdsourcedVexingDataset).Find(&pathPatternStatements).Error)
-	var celStatements []database.DatasetCELStatement
-	require.NoError(t, db.Where("dataset = ?", artifact.GlobalCrowdsourcedVexingDataset).Find(&celStatements).Error)
+	var statements []database.DatasetStatement
+	require.NoError(t, db.Where("dataset = ?", artifact.GlobalCrowdsourcedVexingDataset).Find(&statements).Error)
 
 	var recommendations []recommendation
-	for _, statement := range pathPatternStatements {
-		recommendations = append(recommendations, recommendation{PathPatternStatement: &statement.PathPatternVEXStatement, Confidence: *statement.Confidence})
-	}
-	for _, statement := range celStatements {
-		recommendations = append(recommendations, recommendation{CELStatement: &statement.CELVEXStatement, Confidence: *statement.Confidence})
+	for _, statement := range statements {
+		if statement.IsPathPattern() {
+			recommendations = append(recommendations, recommendation{PathPatternStatement: &statement.VEXStatement, Confidence: *statement.Confidence})
+		} else {
+			recommendations = append(recommendations, recommendation{CELStatement: &statement.VEXStatement, Confidence: *statement.Confidence})
+		}
 	}
 	return recommendations
 }
 
 func findRecommendation(recommendations []recommendation, expression string) (recommendation, bool) {
 	for _, r := range recommendations {
-		if r.CELStatement != nil && r.CELStatement.CELExpression == expression {
+		if r.CELStatement != nil && *r.CELStatement.CELExpression == expression {
 			return r, true
 		}
 	}
@@ -125,7 +124,7 @@ func TestUpdateRecommendations_UniformVote(t *testing.T) {
 	recommendations := getRecommendations(t, db)
 	require.Len(t, recommendations, 1)
 	require.NotNil(t, recommendations[0].CELStatement)
-	assert.Equal(t, expression, recommendations[0].CELStatement.CELExpression)
+	assert.Equal(t, expression, *recommendations[0].CELStatement.CELExpression)
 	assert.Equal(t, testAssessmentPrimary, recommendations[0].CELStatement.Status)
 }
 
@@ -135,11 +134,11 @@ func TestUpdateRecommendations_TakesStatementFromWinningVote(t *testing.T) {
 
 	// the losing vote is created first, so it would be the first vote of the group
 	loser := createInstance(t, db, "loser", 0.8, oldInstance())
-	losingVote := database.NewCrowdsourcedCELStatement(loser.ID, schemas.CELVEXStatement{CELExpression: expression, Status: testAssessmentSecondary, ActionStatement: new("loser action")})
+	losingVote := database.NewCrowdsourcedStatement(loser.ID, schemas.VEXStatement{CELExpression: new(expression), Status: testAssessmentSecondary, ActionStatement: new("loser action")})
 	require.NoError(t, db.Create(&losingVote).Error)
 	for i := range 4 {
 		winner := createInstance(t, db, fmt.Sprintf("winner-%d", i), 0.8, oldInstance())
-		winningVote := database.NewCrowdsourcedCELStatement(winner.ID, schemas.CELVEXStatement{CELExpression: expression, Status: testAssessmentPrimary, ImpactStatement: new("winner impact"), Justification: new(schemas.JustificationVulnerableCodeNotPresent)})
+		winningVote := database.NewCrowdsourcedStatement(winner.ID, schemas.VEXStatement{CELExpression: new(expression), Status: testAssessmentPrimary, ImpactStatement: new("winner impact"), Justification: new(schemas.JustificationVulnerableCodeNotPresent)})
 		require.NoError(t, db.Create(&winningVote).Error)
 	}
 
@@ -218,8 +217,8 @@ func TestUpdateRecommendations_GroupsPathPatternStatementsByVulnerabilityAndPatt
 
 	for i := range 3 {
 		instance := createInstance(t, db, fmt.Sprintf("voter-%d", i), 0.5, oldInstance())
-		statement := database.NewCrowdsourcedPathPatternStatement(instance.ID, schemas.PathPatternVEXStatement{
-			Vulnerability: "CVE-2025-0002",
+		statement := database.NewCrowdsourcedStatement(instance.ID, schemas.VEXStatement{
+			Vulnerability: new("CVE-2025-0002"),
 			PathPattern:   pattern,
 			Status:        testAssessmentPrimary,
 		})
@@ -227,8 +226,8 @@ func TestUpdateRecommendations_GroupsPathPatternStatementsByVulnerabilityAndPatt
 	}
 	// a different pattern is a different candidate without enough voters
 	other := createInstance(t, db, "other-pattern", 0.5, oldInstance())
-	otherStatement := database.NewCrowdsourcedPathPatternStatement(other.ID, schemas.PathPatternVEXStatement{
-		Vulnerability: "CVE-2025-0002",
+	otherStatement := database.NewCrowdsourcedStatement(other.ID, schemas.VEXStatement{
+		Vulnerability: new("CVE-2025-0002"),
 		PathPattern:   schemas.PathPattern{"pkg:npm/example-lib@>=2.0.0,<2.3.1"},
 		Status:        testAssessmentSecondary,
 	})
@@ -246,7 +245,7 @@ func TestUpdateRecommendations_GroupsPathPatternStatementsByVulnerabilityAndPatt
 
 func TestUpdateRecommendations_ReplacesPreviousRecommendations(t *testing.T) {
 	server, db := setupServer(t)
-	stale := database.NewDatasetCELStatement(artifact.GlobalCrowdsourcedVexingDataset, schemas.CELVEXStatement{CELExpression: testExpression("CVE-stale"), Status: testAssessmentPrimary, Confidence: new(0.5)})
+	stale, _ := database.NewDatasetStatement(schemas.VEXStatement{Dataset: new(artifact.GlobalCrowdsourcedVexingDataset), CELExpression: new(testExpression("CVE-stale")), Status: testAssessmentPrimary, Confidence: new(0.5)})
 	require.NoError(t, db.Create(&stale).Error)
 
 	expression := testExpression("CVE-2025-0003")
@@ -257,7 +256,7 @@ func TestUpdateRecommendations_ReplacesPreviousRecommendations(t *testing.T) {
 	recommendations := getRecommendations(t, db)
 	require.Len(t, recommendations, 1, "recommendations without votes should be removed")
 	require.NotNil(t, recommendations[0].CELStatement)
-	assert.Equal(t, expression, recommendations[0].CELStatement.CELExpression)
+	assert.Equal(t, expression, *recommendations[0].CELStatement.CELExpression)
 }
 
 func TestUpdateRecommendations_RecalculatesDynamicTrustScore(t *testing.T) {
@@ -320,7 +319,7 @@ func TestUpdateRecommendations_DynamicTrustScoreIsRecalculatedFromOne(t *testing
 	})
 
 	t.Run("instance recovers once it votes with the majority", func(t *testing.T) {
-		require.NoError(t, db.Where("instance_id = ?", loserID).Delete(&database.CrowdsourcedCELStatement{}).Error)
+		require.NoError(t, db.Where("instance_id = ?", loserID).Delete(&database.CrowdsourcedStatement{}).Error)
 		createStatement(t, db, loserID, expression, testAssessmentPrimary)
 
 		require.NoError(t, server.UpdateRecommendations())

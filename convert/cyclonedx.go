@@ -26,7 +26,7 @@ var cycloneDXJustifications = map[cdx.ImpactAnalysisJustification]schemas.Justif
 }
 
 // the metadata component is the product, the affected components the components of it
-func CycloneDX(bom *cdx.BOM) []schemas.PathPatternVEXStatement {
+func CycloneDX(bom *cdx.BOM) []schemas.VEXStatement {
 	if bom == nil || bom.Vulnerabilities == nil {
 		return nil
 	}
@@ -48,7 +48,7 @@ func CycloneDX(bom *cdx.BOM) []schemas.PathPatternVEXStatement {
 		}
 	}
 
-	var statements []schemas.PathPatternVEXStatement
+	var statements []schemas.VEXStatement
 	for _, vulnerability := range *bom.Vulnerabilities {
 		name := vulnerabilityName(vulnerability.ID)
 		if name == "" && vulnerability.Source != nil {
@@ -84,8 +84,8 @@ func CycloneDX(bom *cdx.BOM) []schemas.PathPatternVEXStatement {
 				pattern = pathPattern(product, component)
 			}
 
-			statement := schemas.PathPatternVEXStatement{
-				Vulnerability:   name,
+			statement := schemas.VEXStatement{
+				Vulnerability:   new(name),
 				PathPattern:     pattern,
 				Status:          status,
 				Justification:   justification(status, label),

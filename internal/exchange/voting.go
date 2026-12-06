@@ -21,11 +21,7 @@ const (
 
 func (server *Server) UpdateRecommendations() error {
 	return server.db.Transaction(func(tx *gorm.DB) error {
-		pathPatternStatements, err := database.GetAll[database.CrowdsourcedPathPatternStatement](tx)
-		if err != nil {
-			return err
-		}
-		celStatements, err := database.GetAll[database.CrowdsourcedCELStatement](tx)
+		statements, err := database.GetAll[database.CrowdsourcedStatement](tx)
 		if err != nil {
 			return err
 		}
@@ -38,19 +34,14 @@ func (server *Server) UpdateRecommendations() error {
 		eligibleInstances := filterEligibleInstances(instances, time.Now())
 
 		lostVotingsPerInstance := make(map[uuid.UUID]int)
-		pathPatternRecommendations := voteOnCandidates(pathPatternStatements, eligibleInstances, lostVotingsPerInstance, func(winningVote database.CrowdsourcedPathPatternStatement, confidence float64) (database.DatasetPathPatternStatement, bool) {
-			statement := winningVote.PathPatternVEXStatement
+		recommendations := voteOnCandidates(statements, eligibleInstances, lostVotingsPerInstance, func(winningVote database.CrowdsourcedStatement, confidence float64) (database.DatasetStatement, bool) {
+			statement := winningVote.VEXStatement
 			statement.Dataset = new(artifact.GlobalCrowdsourcedVexingDataset)
 			statement.Confidence = &confidence
-			return database.NewDatasetPathPatternStatement(statement)
-		})
-		celRecommendations := voteOnCandidates(celStatements, eligibleInstances, lostVotingsPerInstance, func(winningVote database.CrowdsourcedCELStatement, confidence float64) (database.DatasetCELStatement, bool) {
-			statement := winningVote.CELVEXStatement
-			statement.Confidence = &confidence
-			return database.NewDatasetCELStatement(artifact.GlobalCrowdsourcedVexingDataset, statement), true
+			return database.NewDatasetStatement(statement)
 		})
 
-		if err := database.ReplaceDatasetStatements(tx, artifact.GlobalCrowdsourcedVexingDataset, pathPatternRecommendations, celRecommendations); err != nil {
+		if err := database.ReplaceDatasetStatements(tx, artifact.GlobalCrowdsourcedVexingDataset, recommendations); err != nil {
 			return err
 		}
 

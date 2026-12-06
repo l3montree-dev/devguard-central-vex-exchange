@@ -10,7 +10,7 @@ import (
 
 // a product that is a component of another product, declared by a chain of relationships, becomes
 // [root product, *, component]
-func CSAF(advisory *gocsaf.Advisory) []schemas.PathPatternVEXStatement {
+func CSAF(advisory *gocsaf.Advisory) []schemas.VEXStatement {
 	if advisory == nil || advisory.ProductTree == nil {
 		return nil
 	}
@@ -77,7 +77,7 @@ func CSAF(advisory *gocsaf.Advisory) []schemas.PathPatternVEXStatement {
 		timestamp = advisory.Document.Tracking.CurrentReleaseDate
 	}
 
-	var statements []schemas.PathPatternVEXStatement
+	var statements []schemas.VEXStatement
 	for _, vulnerability := range advisory.Vulnerabilities {
 		if vulnerability == nil || vulnerability.ProductStatus == nil {
 			continue
@@ -142,8 +142,8 @@ func CSAF(advisory *gocsaf.Advisory) []schemas.PathPatternVEXStatement {
 				if impact == "" && status == schemas.StatusNotAffected && label == "" {
 					impact = description
 				}
-				statement := schemas.PathPatternVEXStatement{
-					Vulnerability:   name,
+				statement := schemas.VEXStatement{
+					Vulnerability:   new(name),
 					PathPattern:     pathPattern(product, component),
 					Status:          status,
 					Justification:   justification(status, label),

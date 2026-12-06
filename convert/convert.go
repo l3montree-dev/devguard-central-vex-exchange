@@ -20,7 +20,7 @@ import (
 
 var ErrUnknownFormat = errors.New("unknown document format")
 
-func Document(document []byte) ([]schemas.PathPatternVEXStatement, error) {
+func Document(document []byte) ([]schemas.VEXStatement, error) {
 	var probe map[string]json.RawMessage
 	if err := json.Unmarshal(document, &probe); err != nil {
 		return nil, err

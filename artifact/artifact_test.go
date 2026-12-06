@@ -128,8 +128,8 @@ func TestValidateTableIntegrity(t *testing.T) {
 }
 
 func TestStatementsIntegrity_SurvivesTheDatabaseRoundTrip(t *testing.T) {
-	statement := schemas.PathPatternVEXStatement{
-		Vulnerability: "CVE-2026-1001",
+	statement := schemas.VEXStatement{
+		Vulnerability: new("CVE-2026-1001"),
 		PathPattern:   schemas.PathPattern{"pkg:npm/lib@1.0.0"},
 		Status:        schemas.StatusNotAffected,
 		Confidence:    new(0.8),
@@ -141,19 +141,22 @@ func TestStatementsIntegrity_SurvivesTheDatabaseRoundTrip(t *testing.T) {
 	other := statement
 	other.Status = schemas.StatusAffected
 
-	assert.Equal(t, StatementsIntegrity([]schemas.PathPatternVEXStatement{statement, other}), StatementsIntegrity([]schemas.PathPatternVEXStatement{other, stored}), "order, float32 and microseconds do not matter")
-	assert.NotEqual(t, StatementsIntegrity([]schemas.PathPatternVEXStatement{statement}), StatementsIntegrity([]schemas.PathPatternVEXStatement{other}))
+	assert.Equal(t, StatementsIntegrity([]schemas.VEXStatement{statement, other}), StatementsIntegrity([]schemas.VEXStatement{other, stored}), "order, float32 and microseconds do not matter")
+	assert.NotEqual(t, StatementsIntegrity([]schemas.VEXStatement{statement}), StatementsIntegrity([]schemas.VEXStatement{other}))
 }
 
 func TestDiff(t *testing.T) {
-	statement := func(vulnerability string, status schemas.Status) schemas.PathPatternVEXStatement {
-		return schemas.PathPatternVEXStatement{Vulnerability: vulnerability, PathPattern: schemas.PathPattern{"pkg:npm/lib@1.0.0"}, Status: status}
+	statement := func(vulnerability string, status schemas.Status) schemas.VEXStatement {
+		return schemas.VEXStatement{Vulnerability: new(vulnerability), PathPattern: schemas.PathPattern{"pkg:npm/lib@1.0.0"}, Status: status}
 	}
-	previous := []schemas.PathPatternVEXStatement{statement("CVE-1", schemas.StatusNotAffected), statement("CVE-2", schemas.StatusNotAffected), statement("CVE-3", schemas.StatusNotAffected)}
-	current := []schemas.PathPatternVEXStatement{statement("CVE-1", schemas.StatusNotAffected), statement("CVE-2", schemas.StatusAffected), statement("CVE-4", schemas.StatusNotAffected)}
+	celStatement := func(expression string, status schemas.Status) schemas.VEXStatement {
+		return schemas.VEXStatement{CELExpression: new(expression), Status: status}
+	}
+	previous := []schemas.VEXStatement{statement("CVE-1", schemas.StatusNotAffected), statement("CVE-2", schemas.StatusNotAffected), statement("CVE-3", schemas.StatusNotAffected), celStatement("a", schemas.StatusAffected), celStatement("b", schemas.StatusAffected)}
+	current := []schemas.VEXStatement{statement("CVE-1", schemas.StatusNotAffected), statement("CVE-2", schemas.StatusAffected), statement("CVE-4", schemas.StatusNotAffected), celStatement("a", schemas.StatusNotAffected)}
 
-	upserted, deleted := Diff(previous, current, KeyOfStatement)
+	upserted, deleted := Diff(previous, current)
 
-	assert.Equal(t, []schemas.PathPatternVEXStatement{statement("CVE-2", schemas.StatusAffected), statement("CVE-4", schemas.StatusNotAffected)}, upserted, "changed and new")
-	assert.Equal(t, []StatementKey{KeyOfStatement(statement("CVE-3", schemas.StatusNotAffected))}, deleted)
+	assert.Equal(t, []schemas.VEXStatement{statement("CVE-2", schemas.StatusAffected), statement("CVE-4", schemas.StatusNotAffected), celStatement("a", schemas.StatusNotAffected)}, upserted, "changed and new")
+	assert.Equal(t, []StatementKey{KeyOfStatement(statement("CVE-3", schemas.StatusNotAffected)), {CELExpression: "b"}}, deleted)
 }

@@ -19,7 +19,7 @@ var celParseEnv = sync.OnceValues(func() (*cel.Env, error) {
 
 type NormalizedCELExpression struct {
 	CELExpression string
-	CVEScope      *string
+	Vulnerability *string
 }
 
 func NormalizeCELExpression(celExpression string) (NormalizedCELExpression, error) {
@@ -58,10 +58,10 @@ func NormalizeCELExpression(celExpression string) (NormalizedCELExpression, erro
 		return NormalizedCELExpression{}, fmt.Errorf("could not print CEL expression: %w", err)
 	}
 
-	return NormalizedCELExpression{CELExpression: normalized, CVEScope: cveScope(root)}, nil
+	return NormalizedCELExpression{CELExpression: normalized, Vulnerability: vulnerabilityOf(root)}, nil
 }
 
-func CVEScopeOfCELExpression(celExpression string) *string {
+func VulnerabilityOfCELExpression(celExpression string) *string {
 	if !strings.Contains(celExpression, "vuln.cveId") {
 		return nil
 	}
@@ -73,10 +73,10 @@ func CVEScopeOfCELExpression(celExpression string) *string {
 	if issues != nil && issues.Err() != nil {
 		return nil
 	}
-	return cveScope(parsed.NativeRep().Expr())
+	return vulnerabilityOf(parsed.NativeRep().Expr())
 }
 
-func cveScope(root celast.Expr) *string {
+func vulnerabilityOf(root celast.Expr) *string {
 	for _, operand := range flattenCalls(root, operators.LogicalAnd) {
 		if cveID, ok := cveCheck(operand); ok {
 			return &cveID

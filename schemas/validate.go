@@ -52,12 +52,8 @@ var compiledSchemas = sync.OnceValues(func() (map[string]*jsonschema.Schema, err
 	return compiled, nil
 })
 
-func ValidatePathPatternVEXStatement(statement PathPatternVEXStatement) error {
-	return validate("path-pattern-vex-statement.schema.json", statement)
-}
-
-func ValidateCELVEXStatement(statement CELVEXStatement) error {
-	return validate("cel-vex-statement.schema.json", statement)
+func ValidateVEXStatement(statement VEXStatement) error {
+	return validate("vex-statement.schema.json", statement)
 }
 
 func validate(schemaName string, value any) error {

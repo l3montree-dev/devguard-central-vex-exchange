@@ -4,14 +4,13 @@ import "time"
 
 // every submission replaces the previous statements of the instance. The exchange sets the import_time itself.
 type VEXSubmission struct {
-	PathPatternStatements []PathPatternVEXStatement `json:"path_pattern_statements"`
-	CELStatements         []CELVEXStatement         `json:"cel_statements"`
+	Statements []VEXStatement `json:"statements"`
 }
 
-// statements with the same vulnerability and path pattern have the same id
+// statements with the same vulnerability and path pattern, or the same CEL expression, have the same id
 type DatasetStatement struct {
 	ID        string                  `json:"id"`
-	Statement PathPatternVEXStatement `json:"statement"`
+	Statement VEXStatement `json:"statement"`
 }
 
 type DatasetList struct {
@@ -21,4 +20,8 @@ type DatasetList struct {
 // Timestamp is nil if no statement of the dataset has a timestamp
 type DatasetTimestamp struct {
 	Timestamp *time.Time `json:"timestamp"`
+}
+
+func (statement VEXStatement) IsPathPattern() bool {
+	return statement.PathPattern != nil
 }

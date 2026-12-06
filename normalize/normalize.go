@@ -11,9 +11,26 @@ import (
 
 const pathPatternWildcard schemas.PathElement = "*"
 
-func PathPatternStatement(statement schemas.PathPatternVEXStatement) schemas.PathPatternVEXStatement {
-	statement.PathPattern = PathPattern(statement.PathPattern)
-	return statement
+// The one normalization of a statement, the exchange and the instances store the same statement for it. A CEL
+// statement that only checks one vulnerability and a path pattern becomes a path pattern statement. The statement
+// still has to be validated.
+func Statement(statement schemas.VEXStatement) (schemas.VEXStatement, error) {
+	if statement.CELExpression != nil {
+		normalized, err := NormalizeCELExpression(*statement.CELExpression)
+		if err != nil {
+			return statement, err
+		}
+		statement.CELExpression = &normalized.CELExpression
+		if vulnerability, pathPattern, ok := pathPatternOfCELExpression(normalized.CELExpression); ok {
+			statement.CELExpression = nil
+			statement.Vulnerability = &vulnerability
+			statement.PathPattern = pathPattern
+		}
+	}
+	if statement.PathPattern != nil {
+		statement.PathPattern = PathPattern(statement.PathPattern)
+	}
+	return statement, nil
 }
 
 // PathPattern collapses consecutive wildcards, a wildcard already matches any number of path elements:
@@ -43,13 +60,4 @@ func PathElement(element schemas.PathElement) schemas.PathElement {
 		return element
 	}
 	return schemas.PathElement(decoded)
-}
-
-func CELStatement(statement schemas.CELVEXStatement) (schemas.CELVEXStatement, error) {
-	normalized, err := NormalizeCELExpression(statement.CELExpression)
-	if err != nil {
-		return schemas.CELVEXStatement{}, err
-	}
-	statement.CELExpression = normalized.CELExpression
-	return statement, nil
 }

@@ -38,66 +38,38 @@ type Voter interface {
 	Vote() Vote
 }
 
-type CrowdsourcedPathPatternStatement struct {
+// statements with the same signature are the same statement, they vote on the same candidate
+func Signature(statement schemas.VEXStatement) uuid.UUID {
+	if statement.IsPathPattern() {
+		pathPattern, _ := statement.PathPattern.Value()
+		return hashToUUID(fmt.Sprintf("path_pattern/%s/%s", *statement.Vulnerability, pathPattern))
+	}
+	return hashToUUID("cel/" + *statement.CELExpression)
+}
+
+type CrowdsourcedStatement struct {
 	ID         uuid.UUID `gorm:"type:uuid;primaryKey"`
 	InstanceID uuid.UUID `gorm:"not null;index"`
 	Instance   Instance  `gorm:"foreignKey:InstanceID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE"`
-	// statements with the same signature vote on the same candidate
-	Signature uuid.UUID `gorm:"type:uuid;not null;index"`
+	Signature  uuid.UUID `gorm:"type:uuid;not null;index"`
 
-	schemas.PathPatternVEXStatement
+	schemas.VEXStatement
 
 	UpdatedAt time.Time
 }
 
 // the statement has to be normalized, so equivalent statements get the same signature
-func NewCrowdsourcedPathPatternStatement(instanceID uuid.UUID, statement schemas.PathPatternVEXStatement) CrowdsourcedPathPatternStatement {
-	signature := PathPatternSignature(statement)
-	return CrowdsourcedPathPatternStatement{
-		ID:                      hashToUUID(fmt.Sprintf("%s/%s", instanceID, signature)),
-		InstanceID:              instanceID,
-		Signature:               signature,
-		PathPatternVEXStatement: statement,
+func NewCrowdsourcedStatement(instanceID uuid.UUID, statement schemas.VEXStatement) CrowdsourcedStatement {
+	signature := Signature(statement)
+	return CrowdsourcedStatement{
+		ID:           hashToUUID(fmt.Sprintf("%s/%s", instanceID, signature)),
+		InstanceID:   instanceID,
+		Signature:    signature,
+		VEXStatement: statement,
 	}
 }
 
-func PathPatternSignature(statement schemas.PathPatternVEXStatement) uuid.UUID {
-	pathPattern, _ := statement.PathPattern.Value()
-	return hashToUUID(fmt.Sprintf("path_pattern/%s/%s", statement.Vulnerability, pathPattern))
-}
-
-func (statement CrowdsourcedPathPatternStatement) Vote() Vote {
-	return Vote{InstanceID: statement.InstanceID, Signature: statement.Signature, Status: statement.Status}
-}
-
-type CrowdsourcedCELStatement struct {
-	ID         uuid.UUID `gorm:"type:uuid;primaryKey"`
-	InstanceID uuid.UUID `gorm:"not null;index"`
-	Instance   Instance  `gorm:"foreignKey:InstanceID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE"`
-	// statements with the same signature vote on the same candidate
-	Signature uuid.UUID `gorm:"type:uuid;not null;index"`
-
-	schemas.CELVEXStatement
-
-	UpdatedAt time.Time
-}
-
-// the statement has to be normalized, so equivalent statements get the same signature
-func NewCrowdsourcedCELStatement(instanceID uuid.UUID, statement schemas.CELVEXStatement) CrowdsourcedCELStatement {
-	signature := CELSignature(statement)
-	return CrowdsourcedCELStatement{
-		ID:              hashToUUID(fmt.Sprintf("%s/%s", instanceID, signature)),
-		InstanceID:      instanceID,
-		Signature:       signature,
-		CELVEXStatement: statement,
-	}
-}
-
-func CELSignature(statement schemas.CELVEXStatement) uuid.UUID {
-	return hashToUUID("cel/" + statement.CELExpression)
-}
-
-func (statement CrowdsourcedCELStatement) Vote() Vote {
+func (statement CrowdsourcedStatement) Vote() Vote {
 	return Vote{InstanceID: statement.InstanceID, Signature: statement.Signature, Status: statement.Status}
 }
 
@@ -110,58 +82,32 @@ func hashToUUID(s string) uuid.UUID {
 	return id
 }
 
-type DatasetPathPatternStatement struct {
-	ID        uuid.UUID `gorm:"type:uuid;primaryKey"`
-	Signature uuid.UUID `gorm:"type:uuid;not null"`
+// A path pattern is looked up by its last purl. The dataset column comes from the statement.
+type DatasetStatement struct {
+	ID uuid.UUID `gorm:"type:uuid;primaryKey"`
 	schemas.PurlIndex
 
-	schemas.PathPatternVEXStatement
+	schemas.VEXStatement
 
 	UpdatedAt time.Time
 }
 
-// the statement has to be normalized and have its dataset set. A pattern without purl could never be looked up.
-func NewDatasetPathPatternStatement(statement schemas.PathPatternVEXStatement) (DatasetPathPatternStatement, bool) {
-	purlIndex, ok := schemas.NewPurlIndex(statement.PathPattern)
-	if !ok {
-		return DatasetPathPatternStatement{}, false
+// the statement has to be normalized and have its dataset set. A path pattern without purl could never be looked up.
+func NewDatasetStatement(statement schemas.VEXStatement) (DatasetStatement, bool) {
+	var purlIndex schemas.PurlIndex
+	if statement.IsPathPattern() {
+		var ok bool
+		if purlIndex, ok = schemas.NewPurlIndex(statement.PathPattern); !ok {
+			return DatasetStatement{}, false
+		}
 	}
-	signature := PathPatternSignature(statement)
-	return DatasetPathPatternStatement{
-		ID:                      hashToUUID(fmt.Sprintf("%s/%s", *statement.Dataset, signature)),
-		Signature:               signature,
-		PurlIndex:               purlIndex,
-		PathPatternVEXStatement: statement,
+	return DatasetStatement{
+		ID:           hashToUUID(fmt.Sprintf("%s/%s", *statement.Dataset, Signature(statement))),
+		PurlIndex:    purlIndex,
+		VEXStatement: statement,
 	}, true
 }
 
-type DatasetCELStatement struct {
-	ID        uuid.UUID `gorm:"type:uuid;primaryKey"`
-	Signature uuid.UUID `gorm:"type:uuid;not null"`
-	Dataset   string    `gorm:"type:text;not null;index"`
+func (CrowdsourcedStatement) TableName() string { return "crowdsourced_vex_statements" }
 
-	schemas.CELVEXStatement
-
-	UpdatedAt time.Time
-}
-
-// the statement has to be normalized
-func NewDatasetCELStatement(dataset string, statement schemas.CELVEXStatement) DatasetCELStatement {
-	signature := CELSignature(statement)
-	return DatasetCELStatement{
-		ID:              hashToUUID(fmt.Sprintf("%s/%s", dataset, signature)),
-		Signature:       signature,
-		Dataset:         dataset,
-		CELVEXStatement: statement,
-	}
-}
-
-func (CrowdsourcedPathPatternStatement) TableName() string {
-	return "crowdsourced_path_pattern_vex_statements"
-}
-
-func (CrowdsourcedCELStatement) TableName() string { return "crowdsourced_cel_vex_statements" }
-
-func (DatasetPathPatternStatement) TableName() string { return "dataset_path_pattern_vex_statements" }
-
-func (DatasetCELStatement) TableName() string { return "dataset_cel_vex_statements" }
+func (DatasetStatement) TableName() string { return "dataset_vex_statements" }

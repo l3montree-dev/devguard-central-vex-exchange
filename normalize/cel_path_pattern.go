@@ -15,17 +15,17 @@ var (
 	celStringLiteral = regexp.MustCompile(celString)
 )
 
-// the statement has to be normalized: the operands are sorted then, so matchesPattern always comes first, and
-// the expression is printed in one format, except that long expressions are wrapped after the &&
-func PathPatternStatementOfCEL(statement schemas.CELVEXStatement) (schemas.PathPatternVEXStatement, bool) {
-	match := pathPatternRule.FindStringSubmatch(statement.CELExpression)
+// The expression has to be normalized: the operands are sorted then, so matchesPattern always comes first, and the
+// expression is printed in one format, except that long expressions are wrapped after the &&.
+func pathPatternOfCELExpression(celExpression string) (string, schemas.PathPattern, bool) {
+	match := pathPatternRule.FindStringSubmatch(celExpression)
 	if match == nil {
-		return schemas.PathPatternVEXStatement{}, false
+		return "", nil, false
 	}
 
 	cveID, err := strconv.Unquote(match[2])
 	if err != nil || cveID == "" {
-		return schemas.PathPatternVEXStatement{}, false
+		return "", nil, false
 	}
 
 	elements := celStringLiteral.FindAllString(match[1], -1)
@@ -33,33 +33,9 @@ func PathPatternStatementOfCEL(statement schemas.CELVEXStatement) (schemas.PathP
 	for i, element := range elements {
 		value, err := strconv.Unquote(element)
 		if err != nil {
-			return schemas.PathPatternVEXStatement{}, false
+			return "", nil, false
 		}
 		pathPattern[i] = schemas.PathElement(value)
 	}
-
-	return schemas.PathPatternVEXStatement{
-		Vulnerability:   cveID,
-		PathPattern:     pathPattern,
-		Status:          statement.Status,
-		Justification:   statement.Justification,
-		ImpactStatement: statement.ImpactStatement,
-		ActionStatement: statement.ActionStatement,
-		ImportTime:      statement.ImportTime,
-		Confidence:      statement.Confidence,
-	}, true
-}
-
-// The one definition of a CEL statement that is a path pattern statement, the exchange and the instances store the
-// same pattern for it. The statement still has to be validated.
-func PathPatternStatementOfCELStatement(statement schemas.CELVEXStatement) (schemas.PathPatternVEXStatement, bool) {
-	normalized, err := CELStatement(statement)
-	if err != nil {
-		return schemas.PathPatternVEXStatement{}, false
-	}
-	pathPatternStatement, ok := PathPatternStatementOfCEL(normalized)
-	if !ok {
-		return schemas.PathPatternVEXStatement{}, false
-	}
-	return PathPatternStatement(pathPatternStatement), true
+	return cveID, pathPattern, true
 }

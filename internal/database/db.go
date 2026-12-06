@@ -26,14 +26,28 @@ func Init() (*gorm.DB, error) {
 
 // the instances come first, the statements reference them
 func Migrate(db *gorm.DB) error {
-	if err := db.AutoMigrate(&Instance{}, &CrowdsourcedPathPatternStatement{}, &CrowdsourcedCELStatement{}, &DatasetPathPatternStatement{}, &DatasetCELStatement{}); err != nil {
+	if err := db.AutoMigrate(&Instance{}, &CrowdsourcedStatement{}, &DatasetStatement{}); err != nil {
 		return err
 	}
-	// the dataset column comes from the embedded schema type, which cannot carry an index tag
-	if err := db.Exec("CREATE INDEX IF NOT EXISTS idx_dataset_path_pattern_vex_statements_dataset_timestamp ON dataset_path_pattern_vex_statements (dataset, timestamp)").Error; err != nil {
-		return err
+	// the columns come from the embedded schema type, which cannot carry index tags or constraints
+	for _, statement := range []string{
+		"CREATE INDEX IF NOT EXISTS idx_dataset_vex_statements_dataset_timestamp ON dataset_vex_statements (dataset, timestamp)",
+		"CREATE INDEX IF NOT EXISTS idx_dataset_vex_statements_dataset_import_time ON dataset_vex_statements (dataset, import_time)",
+		vexStatementMatcherConstraint("crowdsourced_vex_statements"),
+		vexStatementMatcherConstraint("dataset_vex_statements"),
+	} {
+		if err := db.Exec(statement).Error; err != nil {
+			return err
+		}
 	}
-	return db.Exec("CREATE INDEX IF NOT EXISTS idx_dataset_path_pattern_vex_statements_dataset_import_time ON dataset_path_pattern_vex_statements (dataset, import_time)").Error
+	return nil
+}
+
+func vexStatementMatcherConstraint(table string) string {
+	return fmt.Sprintf(`ALTER TABLE %[1]s DROP CONSTRAINT IF EXISTS %[1]s_matcher, ADD CONSTRAINT %[1]s_matcher CHECK (
+		num_nonnulls(path_pattern, cel_expression) = 1
+		AND (path_pattern IS NULL OR vulnerability IS NOT NULL)
+	)`, table)
 }
 
 const maxPostgresParams = 65535

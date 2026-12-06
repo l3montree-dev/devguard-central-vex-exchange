@@ -9,13 +9,16 @@ import (
 )
 
 // a path pattern is stored as its elements separated by spaces, the schema does not allow whitespace in a path
-// element
+// element. A CEL statement has no path pattern, stored as NULL.
 
 func (pattern PathPattern) GormDataType() string {
 	return "text"
 }
 
 func (pattern PathPattern) Value() (driver.Value, error) {
+	if pattern == nil {
+		return nil, nil
+	}
 	elements := make([]string, len(pattern))
 	for i, element := range pattern {
 		elements[i] = string(element)
@@ -26,6 +29,9 @@ func (pattern PathPattern) Value() (driver.Value, error) {
 func (pattern *PathPattern) Scan(src any) error {
 	var value string
 	switch src := src.(type) {
+	case nil:
+		*pattern = nil
+		return nil
 	case string:
 		value = src
 	case []byte:

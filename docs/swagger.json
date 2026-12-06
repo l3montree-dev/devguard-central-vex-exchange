@@ -51,39 +51,6 @@
                 },
                 "type": "object"
             },
-            "schemas.CELVEXStatement": {
-                "properties": {
-                    "action_statement": {
-                        "description": "What consumers of an affected product should do.",
-                        "type": "string"
-                    },
-                    "cel_expression": {
-                        "description": "The condition the statement applies under, as submitted by the instance.\nStatements are identified by the normalized expression, so expressions only\ndiffering in the order of \u0026\u0026 and || operands are the same.",
-                        "type": "string"
-                    },
-                    "confidence": {
-                        "description": "How likely the statement is true, from 0 to 1. In the crowdsourced dataset the\nresult of the vote. A statement without confidence is authoritative.",
-                        "type": "number"
-                    },
-                    "impact_statement": {
-                        "description": "ImpactStatement corresponds to the JSON schema field \"impact_statement\".",
-                        "type": "string"
-                    },
-                    "import_time": {
-                        "description": "When the statement was imported. Only the latest statement per normalized CEL\nexpression of an instance is kept, superseded ones are dropped on import.",
-                        "type": "string"
-                    },
-                    "justification": {
-                        "$ref": "#/components/schemas/schemas.Justification",
-                        "description": "Justification corresponds to the JSON schema field \"justification\"."
-                    },
-                    "status": {
-                        "$ref": "#/components/schemas/schemas.Status",
-                        "description": "Status corresponds to the JSON schema field \"status\"."
-                    }
-                },
-                "type": "object"
-            },
             "schemas.DatasetList": {
                 "properties": {
                     "datasets": {
@@ -102,7 +69,7 @@
                         "type": "string"
                     },
                     "statement": {
-                        "$ref": "#/components/schemas/schemas.PathPatternVEXStatement"
+                        "$ref": "#/components/schemas/schemas.VEXStatement"
                     }
                 },
                 "type": "object"
@@ -132,14 +99,33 @@
                     "JustificationVulnerableCodeNotPresent"
                 ]
             },
-            "schemas.PathPatternVEXStatement": {
+            "schemas.Status": {
+                "enum": [
+                    "affected",
+                    "fixed",
+                    "not_affected",
+                    "under_investigation"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "StatusAffected",
+                    "StatusFixed",
+                    "StatusNotAffected",
+                    "StatusUnderInvestigation"
+                ]
+            },
+            "schemas.VEXStatement": {
                 "properties": {
                     "action_statement": {
                         "description": "What consumers of an affected product should do.",
                         "type": "string"
                     },
+                    "cel_expression": {
+                        "description": "The condition the statement applies under, as submitted by the instance.\nStatements are identified by the normalized expression, so expressions only\ndiffering in the order of \u0026\u0026 and || operands are the same.",
+                        "type": "string"
+                    },
                     "confidence": {
-                        "description": "How likely the statement is true, from 0 to 1, e.g. the result of a\nreachability analysis or, in the crowdsourced dataset, of the vote. A statement\nwithout confidence is authoritative, like the VEX of a vendor.",
+                        "description": "How likely the statement is true, from 0 to 1, e.g. the result of a\nreachability analysis or, in the dataset global-crowdsourced-vexing, of the\nvote. A statement without confidence is authoritative, like the VEX of a\nvendor.",
                         "type": "number"
                     },
                     "dataset": {
@@ -151,7 +137,7 @@
                         "type": "string"
                     },
                     "import_time": {
-                        "description": "When the statement was imported. Only the latest statement per vulnerability\nand path pattern of a dataset or instance is kept, superseded ones are dropped\non import.",
+                        "description": "When the statement was imported. Only the latest statement per vulnerability\nand path pattern, or per normalized CEL expression, of a dataset or instance is\nkept, superseded ones are dropped on import.",
                         "type": "string"
                     },
                     "justification": {
@@ -175,39 +161,17 @@
                         "type": "string"
                     },
                     "vulnerability": {
-                        "description": "Vulnerability corresponds to the JSON schema field \"vulnerability\".",
+                        "description": "The vulnerability of a path pattern statement.",
                         "type": "string"
                     }
                 },
                 "type": "object"
             },
-            "schemas.Status": {
-                "enum": [
-                    "affected",
-                    "fixed",
-                    "not_affected",
-                    "under_investigation"
-                ],
-                "type": "string",
-                "x-enum-varnames": [
-                    "StatusAffected",
-                    "StatusFixed",
-                    "StatusNotAffected",
-                    "StatusUnderInvestigation"
-                ]
-            },
             "schemas.VEXSubmission": {
                 "properties": {
-                    "cel_statements": {
+                    "statements": {
                         "items": {
-                            "$ref": "#/components/schemas/schemas.CELVEXStatement"
-                        },
-                        "type": "array",
-                        "uniqueItems": false
-                    },
-                    "path_pattern_statements": {
-                        "items": {
-                            "$ref": "#/components/schemas/schemas.PathPatternVEXStatement"
+                            "$ref": "#/components/schemas/schemas.VEXStatement"
                         },
                         "type": "array",
                         "uniqueItems": false
@@ -280,7 +244,7 @@
         },
         "/artifacts/datasets/{dataset}": {
             "get": {
-                "description": "A tar.zst archive with the path pattern and the CEL statements of the dataset as gob streams and an integrity file. The dataset global-crowdsourced-vexing holds the statements the instances voted for, with the result of the vote as confidence. The ETag is the sha256 of the archive, it only changes with the content. If the exchange signs its archives, the signature is in the X-Artifact-Signature header.",
+                "description": "A tar.zst archive with the statements of the dataset as gob stream and an integrity file. The dataset global-crowdsourced-vexing holds the statements the instances voted for, with the result of the vote as confidence. The ETag is the sha256 of the archive, it only changes with the content. If the exchange signs its archives, the signature is in the X-Artifact-Signature header.",
                 "operationId": "getDatasetArchive",
                 "parameters": [
                     {
@@ -443,7 +407,7 @@
                         "application/json": {
                             "schema": {
                                 "items": {
-                                    "$ref": "#/components/schemas/schemas.PathPatternVEXStatement"
+                                    "$ref": "#/components/schemas/schemas.VEXStatement"
                                 },
                                 "title": "statements",
                                 "type": "array"

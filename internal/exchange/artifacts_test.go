@@ -86,14 +86,14 @@ func TestPublishArtifacts_DatasetArchiveRoundTrips(t *testing.T) {
 	require.NoError(t, server.PublishArtifacts())
 
 	dir, integrity := extractArchive(t, server.archivePath("datasets/rancher"))
-	statements := readGobFile[schemas.PathPatternVEXStatement](t, dir, integrity, artifact.DatasetStatementsFile)
-	var stored []schemas.PathPatternVEXStatement
+	statements := readGobFile[schemas.VEXStatement](t, dir, integrity, artifact.DatasetStatementsFile)
+	var stored []schemas.VEXStatement
 	for _, statement := range storedDatasetStatements(t, db) {
-		stored = append(stored, statement.PathPatternVEXStatement)
+		stored = append(stored, statement.VEXStatement)
 	}
 	require.Len(t, statements, 2)
 	assert.Equal(t, artifact.StatementsIntegrity(stored), artifact.StatementsIntegrity(statements))
-	assert.Equal(t, []artifact.TableIntegrity{artifact.StatementsIntegrity(statements), artifact.CELStatementsIntegrity(nil)}, integrity.TableIntegrity)
+	assert.Equal(t, []artifact.TableIntegrity{artifact.StatementsIntegrity(statements)}, integrity.TableIntegrity)
 	assert.NoFileExists(t, server.archivePath("datasets/rancher")+signatureExtension, "without key nothing is signed")
 }
 
@@ -123,21 +123,21 @@ func TestPublishArtifacts_WritesTheDiffToThePreviousVersion(t *testing.T) {
 	require.NoError(t, server.PublishArtifacts())
 	previousVersion := fileVersion(t, server.archivePath("datasets/rancher"))
 
-	require.NoError(t, db.Where("vulnerability = ?", "CVE-2026-1001").Delete(&database.DatasetPathPatternStatement{}).Error)
+	require.NoError(t, db.Where("vulnerability = ?", "CVE-2026-1001").Delete(&database.DatasetStatement{}).Error)
 	added := createDatasetStatement(t, e, "rancher", rancherStatement("CVE-2026-1003", "pkg:npm/lib@1.0.0"))
 	require.NoError(t, server.PublishArtifacts())
 
 	dir, integrity := extractArchive(t, server.diffPath("datasets/rancher"))
 	assert.Equal(t, previousVersion, integrity.FromVersion)
-	upserted := readGobFile[schemas.PathPatternVEXStatement](t, dir, integrity, artifact.UpsertedFile)
+	upserted := readGobFile[schemas.VEXStatement](t, dir, integrity, artifact.UpsertedFile)
 	deleted := readGobFile[artifact.StatementKey](t, dir, integrity, artifact.DeletedFile)
 	require.Len(t, upserted, 1)
 	assert.Equal(t, added.Statement.Vulnerability, upserted[0].Vulnerability)
 	assert.Equal(t, []artifact.StatementKey{{Vulnerability: "CVE-2026-1001", PathPattern: "pkg:npm/lib@1.0.0"}}, deleted)
 
 	fullDir, full := extractArchive(t, server.archivePath("datasets/rancher"))
-	current := readGobFile[schemas.PathPatternVEXStatement](t, fullDir, full, artifact.DatasetStatementsFile)
-	assert.Equal(t, []artifact.TableIntegrity{artifact.StatementsIntegrity(current), artifact.CELStatementsIntegrity(nil)}, integrity.TableIntegrity, "the diff covers the complete current version")
+	current := readGobFile[schemas.VEXStatement](t, fullDir, full, artifact.DatasetStatementsFile)
+	assert.Equal(t, []artifact.TableIntegrity{artifact.StatementsIntegrity(current)}, integrity.TableIntegrity, "the diff covers the complete current version")
 }
 
 func TestPublishArtifacts_PublishesTheCELStatementsOfADataset(t *testing.T) {
@@ -145,32 +145,31 @@ func TestPublishArtifacts_PublishesTheCELStatementsOfADataset(t *testing.T) {
 	statement := rancherStatement("CVE-2026-1001", "pkg:npm/lib@1.0.0")
 	statement.Dataset = new(artifact.GlobalCrowdsourcedVexingDataset)
 	statement.Confidence = new(0.5)
-	pathPatternStatement, ok := database.NewDatasetPathPatternStatement(statement)
+	pathPatternStatement, ok := database.NewDatasetStatement(statement)
 	require.True(t, ok)
 	require.NoError(t, db.Create(&pathPatternStatement).Error)
-	celStatement := database.NewDatasetCELStatement(artifact.GlobalCrowdsourcedVexingDataset, schemas.CELVEXStatement{CELExpression: testExpression("CVE-2026-1002"), Status: schemas.StatusAffected, ActionStatement: new("update"), Confidence: new(0.25)})
+	celStatement, _ := database.NewDatasetStatement(schemas.VEXStatement{Dataset: new(artifact.GlobalCrowdsourcedVexingDataset), CELExpression: new(testExpression("CVE-2026-1002")), Status: schemas.StatusAffected, ActionStatement: new("update"), Confidence: new(0.25)})
 	require.NoError(t, db.Create(&celStatement).Error)
 
 	require.NoError(t, server.PublishArtifacts())
 
 	dir, integrity := extractArchive(t, server.archivePath("datasets/"+artifact.GlobalCrowdsourcedVexingDataset))
-	statements := readGobFile[schemas.PathPatternVEXStatement](t, dir, integrity, artifact.DatasetStatementsFile)
-	require.Len(t, statements, 1)
-	assert.Equal(t, artifact.GlobalCrowdsourcedVexingDataset, *statements[0].Dataset)
-	assert.InDelta(t, 0.5, *statements[0].Confidence, 1e-9)
-	celStatements := readGobFile[schemas.CELVEXStatement](t, dir, integrity, artifact.CELStatementsFile)
-	require.Len(t, celStatements, 1)
-	assert.InDelta(t, 0.25, *celStatements[0].Confidence, 1e-9)
-	assert.Equal(t, []artifact.TableIntegrity{artifact.StatementsIntegrity(statements), artifact.CELStatementsIntegrity(celStatements)}, integrity.TableIntegrity)
+	statements := readGobFile[schemas.VEXStatement](t, dir, integrity, artifact.DatasetStatementsFile)
+	require.Len(t, statements, 2)
+	byKind := map[bool]schemas.VEXStatement{statements[0].IsPathPattern(): statements[0], statements[1].IsPathPattern(): statements[1]}
+	assert.Equal(t, artifact.GlobalCrowdsourcedVexingDataset, *byKind[true].Dataset)
+	assert.InDelta(t, 0.5, *byKind[true].Confidence, 1e-9)
+	assert.InDelta(t, 0.25, *byKind[false].Confidence, 1e-9)
+	assert.Equal(t, []artifact.TableIntegrity{artifact.StatementsIntegrity(statements)}, integrity.TableIntegrity)
 
 	require.NoError(t, db.Model(&celStatement).Update("confidence", 0.75).Error)
 	require.NoError(t, server.PublishArtifacts())
 
 	dir, integrity = extractArchive(t, server.diffPath("datasets/"+artifact.GlobalCrowdsourcedVexingDataset))
-	assert.Empty(t, readGobFile[schemas.PathPatternVEXStatement](t, dir, integrity, artifact.UpsertedFile))
-	upsertedCEL := readGobFile[schemas.CELVEXStatement](t, dir, integrity, artifact.UpsertedCELFile)
-	require.Len(t, upsertedCEL, 1)
-	assert.InDelta(t, 0.75, *upsertedCEL[0].Confidence, 1e-9)
+	upserted := readGobFile[schemas.VEXStatement](t, dir, integrity, artifact.UpsertedFile)
+	require.Len(t, upserted, 1)
+	assert.False(t, upserted[0].IsPathPattern())
+	assert.InDelta(t, 0.75, *upserted[0].Confidence, 1e-9)
 	assert.Empty(t, readGobFile[artifact.StatementKey](t, dir, integrity, artifact.DeletedFile))
 }
 
@@ -178,7 +177,7 @@ func TestPublishArtifacts_RemovesTheArchiveOfADatasetWithoutStatements(t *testin
 	server, e, db := setupArtifactServer(t, nil)
 	createDatasetStatement(t, e, "rancher", rancherStatement("CVE-2026-1001", "pkg:npm/lib@1.0.0"))
 	require.NoError(t, server.PublishArtifacts())
-	require.NoError(t, db.Where("dataset = ?", "rancher").Delete(&database.DatasetPathPatternStatement{}).Error)
+	require.NoError(t, db.Where("dataset = ?", "rancher").Delete(&database.DatasetStatement{}).Error)
 
 	require.NoError(t, server.PublishArtifacts())
 
@@ -267,7 +266,7 @@ func TestGetDatasetDiff(t *testing.T) {
 	require.Equal(t, http.StatusOK, response.StatusCode)
 	assert.Equal(t, `"`+fileVersion(t, server.archivePath("datasets/rancher"))+`"`, response.Header.Get("ETag"), "the version the instance reaches")
 
-	for _, path := range []string{"/artifacts/datasets/rancher/diff?from=other", "/artifacts/datasets/rancher/diff", "/artifacts/datasets/"+artifact.GlobalCrowdsourcedVexingDataset+"/diff?from=" + previousVersion} {
+	for _, path := range []string{"/artifacts/datasets/rancher/diff?from=other", "/artifacts/datasets/rancher/diff", "/artifacts/datasets/" + artifact.GlobalCrowdsourcedVexingDataset + "/diff?from=" + previousVersion} {
 		assert.Equal(t, http.StatusNotFound, get(path, nil).StatusCode, path)
 	}
 }

@@ -10,10 +10,8 @@ import (
 // the table integrity of a diff covers the complete current version, so the importer can verify its whole database
 // after applying it
 const (
-	UpsertedFile    = "upserted.gob"
-	UpsertedCELFile = "upserted_cel.gob"
-	// the keys of both kinds of statements
-	DeletedFile = "deleted.gob"
+	UpsertedFile = "upserted.gob"
+	DeletedFile  = "deleted.gob"
 )
 
 // a CEL statement is identified by its expression alone
@@ -23,31 +21,30 @@ type StatementKey struct {
 	CELExpression string
 }
 
-func KeyOfStatement(statement schemas.PathPatternVEXStatement) StatementKey {
+func KeyOfStatement(statement schemas.VEXStatement) StatementKey {
+	if !statement.IsPathPattern() {
+		return StatementKey{CELExpression: *statement.CELExpression}
+	}
 	pathPattern, _ := statement.PathPattern.Value()
-	return StatementKey{Vulnerability: statement.Vulnerability, PathPattern: pathPattern.(string)}
+	return StatementKey{Vulnerability: *statement.Vulnerability, PathPattern: pathPattern.(string)}
 }
 
-func KeyOfCELStatement(statement schemas.CELVEXStatement) StatementKey {
-	return StatementKey{CELExpression: statement.CELExpression}
-}
-
-func Diff[T any](previous, current []T, key func(T) StatementKey) (upserted []T, deleted []StatementKey) {
+func Diff(previous, current []schemas.VEXStatement) (upserted []schemas.VEXStatement, deleted []StatementKey) {
 	previousHashes := make(map[StatementKey][32]byte, len(previous))
-	for _, item := range previous {
-		previousHashes[key(item)] = contentHash(item)
+	for _, statement := range previous {
+		previousHashes[KeyOfStatement(statement)] = contentHash(statement)
 	}
 	currentKeys := make(map[StatementKey]struct{}, len(current))
-	for _, item := range current {
-		k := key(item)
-		currentKeys[k] = struct{}{}
-		if hash, ok := previousHashes[k]; !ok || hash != contentHash(item) {
-			upserted = append(upserted, item)
+	for _, statement := range current {
+		key := KeyOfStatement(statement)
+		currentKeys[key] = struct{}{}
+		if hash, ok := previousHashes[key]; !ok || hash != contentHash(statement) {
+			upserted = append(upserted, statement)
 		}
 	}
-	for _, item := range previous {
-		if _, ok := currentKeys[key(item)]; !ok {
-			deleted = append(deleted, key(item))
+	for _, statement := range previous {
+		if _, ok := currentKeys[KeyOfStatement(statement)]; !ok {
+			deleted = append(deleted, KeyOfStatement(statement))
 		}
 	}
 	return upserted, deleted

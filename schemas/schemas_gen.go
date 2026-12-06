@@ -4,45 +4,6 @@ package schemas
 
 import "time"
 
-// One VEX statement whose condition is a DevGuard CEL expression. It only comes
-// from DevGuard instances. A rule of the form vuln.cveId == "<id>" &&
-// matchesPattern(vuln, [...]) is a path pattern VEX statement instead, the
-// exchange converts such statements. Every other rule ends up here, e.g. rules
-// without a single vulnerability, without matchesPattern, or with further
-// conditions.
-//
-// The expression is evaluated against a variable vuln (cveId, vulnerabilityPath,
-// artifactPurls, ...) in the DevGuard VEX CEL environment, which provides
-// matchesPattern(vuln, [...]). CEL VEX statements are not pinned to a dependency
-// tree.
-type CELVEXStatement struct {
-	// What consumers of an affected product should do.
-	ActionStatement *string `json:"action_statement,omitempty,omitzero" yaml:"action_statement,omitempty" mapstructure:"action_statement,omitempty"`
-
-	// The condition the statement applies under, as submitted by the instance.
-	// Statements are identified by the normalized expression, so expressions only
-	// differing in the order of && and || operands are the same.
-	CELExpression string `json:"cel_expression" yaml:"cel_expression" mapstructure:"cel_expression"`
-
-	// How likely the statement is true, from 0 to 1. In the dataset
-	// global-crowdsourced-vexing the result of the vote. A statement without
-	// confidence is authoritative.
-	Confidence *float64 `json:"confidence,omitempty,omitzero" yaml:"confidence,omitempty" mapstructure:"confidence,omitempty"`
-
-	// ImpactStatement corresponds to the JSON schema field "impact_statement".
-	ImpactStatement *string `json:"impact_statement,omitempty,omitzero" yaml:"impact_statement,omitempty" mapstructure:"impact_statement,omitempty"`
-
-	// When the statement was imported. Only the latest statement per normalized CEL
-	// expression of an instance is kept, superseded ones are dropped on import.
-	ImportTime time.Time `json:"import_time" yaml:"import_time" mapstructure:"import_time"`
-
-	// Justification corresponds to the JSON schema field "justification".
-	Justification *Justification `json:"justification,omitempty,omitzero" yaml:"justification,omitempty" mapstructure:"justification,omitempty"`
-
-	// Status corresponds to the JSON schema field "status".
-	Status Status `json:"status" yaml:"status" mapstructure:"status"`
-}
-
 type Justification string
 
 const JustificationComponentNotPresent Justification = "component_not_present"
@@ -64,18 +25,37 @@ type PathElement string
 // path.
 type PathPattern []PathElement
 
-// One VEX statement about a vulnerability on the dependency paths matched by a
-// path pattern. It comes either from an upstream dataset (e.g. a vendor's OpenVEX
-// documents) or from a DevGuard instance whose rule has the form vuln.cveId ==
-// "<id>" && matchesPattern(vuln, [...]). Every other DevGuard rule is a CEL VEX
-// statement. Path patterns only contain purls and wildcards, so the statement
-// generalizes across applications.
+type Status string
+
+const StatusAffected Status = "affected"
+const StatusFixed Status = "fixed"
+const StatusNotAffected Status = "not_affected"
+const StatusUnderInvestigation Status = "under_investigation"
+
+// One VEX statement, either about a vulnerability on the dependency paths matched
+// by a path pattern or under a DevGuard CEL expression.
 //
-// A regular VEX statement is transformed into the path pattern [<product>, "*",
-// <subcomponent>], or [<product>, "*"] if it names no subcomponent.
-type PathPatternVEXStatement struct {
+// A path pattern statement comes from an upstream dataset (e.g. a vendor's OpenVEX
+// documents) or from a DevGuard instance whose rule has the form vuln.cveId ==
+// "<id>" && matchesPattern(vuln, [...]), the exchange converts such CEL
+// statements. Path patterns only contain purls and wildcards, so the statement
+// generalizes across applications. A regular VEX statement is transformed into the
+// path pattern [<product>, "*", <subcomponent>], or [<product>, "*"] if it names
+// no subcomponent.
+//
+// Every other DevGuard rule is a CEL statement, e.g. rules without a single
+// vulnerability, without matchesPattern, or with further conditions. The
+// expression is evaluated against a variable vuln (cveId, vulnerabilityPath,
+// artifactPurls, ...) in the DevGuard VEX CEL environment, which provides
+// matchesPattern(vuln, [...]). CEL statements are not pinned to a dependency tree.
+type VEXStatement struct {
 	// What consumers of an affected product should do.
 	ActionStatement *string `json:"action_statement,omitempty,omitzero" yaml:"action_statement,omitempty" mapstructure:"action_statement,omitempty"`
+
+	// The condition the statement applies under, as submitted by the instance.
+	// Statements are identified by the normalized expression, so expressions only
+	// differing in the order of && and || operands are the same.
+	CELExpression *string `json:"cel_expression,omitempty,omitzero" yaml:"cel_expression,omitempty" mapstructure:"cel_expression,omitempty"`
 
 	// How likely the statement is true, from 0 to 1, e.g. the result of a
 	// reachability analysis or, in the dataset global-crowdsourced-vexing, of the
@@ -91,15 +71,15 @@ type PathPatternVEXStatement struct {
 	ImpactStatement *string `json:"impact_statement,omitempty,omitzero" yaml:"impact_statement,omitempty" mapstructure:"impact_statement,omitempty"`
 
 	// When the statement was imported. Only the latest statement per vulnerability
-	// and path pattern of a dataset or instance is kept, superseded ones are dropped
-	// on import.
+	// and path pattern, or per normalized CEL expression, of a dataset or instance is
+	// kept, superseded ones are dropped on import.
 	ImportTime time.Time `json:"import_time" yaml:"import_time" mapstructure:"import_time"`
 
 	// Justification corresponds to the JSON schema field "justification".
 	Justification *Justification `json:"justification,omitempty,omitzero" yaml:"justification,omitempty" mapstructure:"justification,omitempty"`
 
 	// PathPattern corresponds to the JSON schema field "path_pattern".
-	PathPattern PathPattern `json:"path_pattern" yaml:"path_pattern" mapstructure:"path_pattern"`
+	PathPattern PathPattern `json:"path_pattern,omitempty,omitzero" yaml:"path_pattern,omitempty" mapstructure:"path_pattern,omitempty"`
 
 	// Status corresponds to the JSON schema field "status".
 	Status Status `json:"status" yaml:"status" mapstructure:"status"`
@@ -108,13 +88,6 @@ type PathPatternVEXStatement struct {
 	// statements of a dataset that are not older than its latest timestamp.
 	Timestamp *time.Time `json:"timestamp,omitempty,omitzero" yaml:"timestamp,omitempty" mapstructure:"timestamp,omitempty"`
 
-	// Vulnerability corresponds to the JSON schema field "vulnerability".
-	Vulnerability string `json:"vulnerability" yaml:"vulnerability" mapstructure:"vulnerability"`
+	// The vulnerability of a path pattern statement.
+	Vulnerability *string `json:"vulnerability,omitempty,omitzero" yaml:"vulnerability,omitempty" mapstructure:"vulnerability,omitempty"`
 }
-
-type Status string
-
-const StatusAffected Status = "affected"
-const StatusFixed Status = "fixed"
-const StatusNotAffected Status = "not_affected"
-const StatusUnderInvestigation Status = "under_investigation"

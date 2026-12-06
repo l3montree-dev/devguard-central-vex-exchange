@@ -26,8 +26,8 @@ func datasetOfCollector(ctx echo.Context) (string, error) {
 	return dataset, nil
 }
 
-func toDatasetStatement(statement database.DatasetPathPatternStatement) schemas.DatasetStatement {
-	return schemas.DatasetStatement{ID: statement.ID.String(), Statement: statement.PathPatternVEXStatement}
+func toDatasetStatement(statement database.DatasetStatement) schemas.DatasetStatement {
+	return schemas.DatasetStatement{ID: statement.ID.String(), Statement: statement.VEXStatement}
 }
 
 // CreateDatasetStatements godoc
@@ -40,7 +40,7 @@ func toDatasetStatement(statement database.DatasetPathPatternStatement) schemas.
 //	@Produce		json
 //	@Param			dataset			path		string								true	"dataset"
 //	@Param			X-Collector-ID	header		string								true	"id of the collector"
-//	@Param			statements		body		[]schemas.PathPatternVEXStatement	true	"at most 10000 statements, dataset and import_time are set by the exchange"
+//	@Param			statements		body		[]schemas.VEXStatement	true	"at most 10000 statements, dataset and import_time are set by the exchange"
 //	@Success		200				{array}		schemas.DatasetStatement
 //	@Failure		400				{object}	ErrorResponse
 //	@Failure		401				{object}	ErrorResponse
@@ -53,7 +53,7 @@ func (server *Server) CreateDatasetStatements(ctx echo.Context) error {
 		return err
 	}
 
-	var statements []schemas.PathPatternVEXStatement
+	var statements []schemas.VEXStatement
 	if err := ctx.Bind(&statements); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body").WithInternal(err)
 	}
@@ -63,7 +63,7 @@ func (server *Server) CreateDatasetStatements(ctx echo.Context) error {
 
 	// postgres stores microseconds, the import time a collector prunes with has to match the stored one
 	importTime := time.Now().Truncate(time.Microsecond)
-	datasetStatements := make([]database.DatasetPathPatternStatement, 0, len(statements))
+	datasetStatements := make([]database.DatasetStatement, 0, len(statements))
 	indexOfID := make(map[uuid.UUID]int, len(statements))
 	for i, statement := range statements {
 		datasetStatement, err := validDatasetStatement(dataset, statement, importTime)
@@ -79,7 +79,7 @@ func (server *Server) CreateDatasetStatements(ctx echo.Context) error {
 		datasetStatements = append(datasetStatements, datasetStatement)
 	}
 
-	if err := database.UpsertDatasetPathPatternStatements(server.db, datasetStatements); err != nil {
+	if err := database.UpsertDatasetStatements(server.db, datasetStatements); err != nil {
 		slog.Error("could not store dataset statements", "dataset", dataset, "err", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
@@ -158,7 +158,7 @@ func (server *Server) DeleteDatasetStatements(ctx echo.Context) error {
 		}
 	}
 
-	deleted, err := database.DeleteDatasetPathPatternStatements(server.db, dataset, ids)
+	deleted, err := database.DeleteDatasetStatements(server.db, dataset, ids)
 	if err != nil {
 		slog.Error("could not delete dataset statements", "dataset", dataset, "err", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
@@ -205,7 +205,7 @@ func (server *Server) PruneDatasetStatements(ctx echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "imported_before is required")
 	}
 
-	deleted, err := database.DeleteDatasetPathPatternStatementsImportedBefore(server.db, dataset, request.ImportedBefore)
+	deleted, err := database.DeleteDatasetStatementsImportedBefore(server.db, dataset, request.ImportedBefore)
 	if err != nil {
 		slog.Error("could not prune dataset statements", "dataset", dataset, "err", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
@@ -214,16 +214,19 @@ func (server *Server) PruneDatasetStatements(ctx echo.Context) error {
 	return ctx.JSON(http.StatusOK, PruneResult{Deleted: deleted})
 }
 
-func validDatasetStatement(dataset string, statement schemas.PathPatternVEXStatement, importTime time.Time) (database.DatasetPathPatternStatement, error) {
-	statement = normalize.PathPatternStatement(statement)
+func validDatasetStatement(dataset string, statement schemas.VEXStatement, importTime time.Time) (database.DatasetStatement, error) {
+	statement, err := normalize.Statement(statement)
+	if err != nil {
+		return database.DatasetStatement{}, err
+	}
 	statement.Dataset = &dataset
 	statement.ImportTime = importTime
-	if err := schemas.ValidatePathPatternVEXStatement(statement); err != nil {
-		return database.DatasetPathPatternStatement{}, err
+	if err := schemas.ValidateVEXStatement(statement); err != nil {
+		return database.DatasetStatement{}, err
 	}
-	datasetStatement, ok := database.NewDatasetPathPatternStatement(statement)
+	datasetStatement, ok := database.NewDatasetStatement(statement)
 	if !ok {
-		return database.DatasetPathPatternStatement{}, errors.New("the path pattern contains no purl")
+		return database.DatasetStatement{}, errors.New("the path pattern contains no purl")
 	}
 	return datasetStatement, nil
 }

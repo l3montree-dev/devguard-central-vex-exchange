@@ -41,63 +41,40 @@ func (server *Server) SubmitStatements(ctx echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body").WithInternal(err)
 	}
 
-	pathPatternStatements, celStatements := validStatements(instance.ID, submission, time.Now())
-	pathPatternStatements = consistentStatements(pathPatternStatements, DominanceThreshold)
-	celStatements = consistentStatements(celStatements, DominanceThreshold)
+	statements := consistentStatements(validStatements(instance.ID, submission, time.Now()), DominanceThreshold)
 
-	if err := database.ReplaceStatementsForInstance(server.db, instance.ID, pathPatternStatements, celStatements); err != nil {
+	if err := database.ReplaceStatementsForInstance(server.db, instance.ID, statements); err != nil {
 		slog.Error("could not store submitted vex statements", "fingerprint", instance.Fingerprint, "err", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
 
-	slog.Info("stored submitted vex statements", "fingerprint", instance.Fingerprint, "submitted", len(submission.PathPatternStatements)+len(submission.CELStatements), "accepted", len(pathPatternStatements)+len(celStatements))
+	slog.Info("stored submitted vex statements", "fingerprint", instance.Fingerprint, "submitted", len(submission.Statements), "accepted", len(statements))
 	return ctx.NoContent(http.StatusNoContent)
 }
 
-func validStatements(instanceID uuid.UUID, submission schemas.VEXSubmission, importTime time.Time) ([]database.CrowdsourcedPathPatternStatement, []database.CrowdsourcedCELStatement) {
-	pathPatternStatements := make([]database.CrowdsourcedPathPatternStatement, 0, len(submission.PathPatternStatements))
-	celStatements := make([]database.CrowdsourcedCELStatement, 0, len(submission.CELStatements))
+func validStatements(instanceID uuid.UUID, submission schemas.VEXSubmission, importTime time.Time) []database.CrowdsourcedStatement {
+	statements := make([]database.CrowdsourcedStatement, 0, len(submission.Statements))
 	dropped := 0
-
-	acceptPathPatternStatement := func(statement schemas.PathPatternVEXStatement) {
-		statement = normalize.PathPatternStatement(statement)
-		// only upstream statements come from a dataset
-		statement.Dataset = nil
-		statement.ImportTime = importTime
-		if err := schemas.ValidatePathPatternVEXStatement(statement); err != nil {
-			dropped++
-			return
-		}
-		pathPatternStatements = append(pathPatternStatements, database.NewCrowdsourcedPathPatternStatement(instanceID, statement))
-	}
-
-	for _, statement := range submission.PathPatternStatements {
-		acceptPathPatternStatement(statement)
-	}
-
-	for _, statement := range submission.CELStatements {
-		statement, err := normalize.CELStatement(statement)
+	for _, statement := range submission.Statements {
+		statement, err := normalize.Statement(statement)
 		if err != nil {
 			dropped++
 			continue
 		}
-		if pathPatternStatement, ok := normalize.PathPatternStatementOfCELStatement(statement); ok {
-			acceptPathPatternStatement(pathPatternStatement)
-			continue
-		}
-
+		// only upstream statements come from a dataset
+		statement.Dataset = nil
 		statement.ImportTime = importTime
-		if err := schemas.ValidateCELVEXStatement(statement); err != nil {
+		if err := schemas.ValidateVEXStatement(statement); err != nil {
 			dropped++
 			continue
 		}
-		celStatements = append(celStatements, database.NewCrowdsourcedCELStatement(instanceID, statement))
+		statements = append(statements, database.NewCrowdsourcedStatement(instanceID, statement))
 	}
 
 	if dropped > 0 {
 		slog.Warn("dropped VEX statements that do not match their schema or have an invalid expression", "dropped", dropped)
 	}
-	return pathPatternStatements, celStatements
+	return statements
 }
 
 func consistentStatements[Statement database.Voter](statements []Statement, dominanceThreshold float64) []Statement {

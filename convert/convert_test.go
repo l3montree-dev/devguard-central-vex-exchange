@@ -97,16 +97,16 @@ func TestOpenVEX(t *testing.T) {
 	statements, err := Document([]byte(openVEXDocument))
 
 	require.NoError(t, err)
-	assert.Equal(t, []schemas.PathPatternVEXStatement{
+	assert.Equal(t, []schemas.VEXStatement{
 		{
-			Vulnerability: "CVE-2026-1001",
+			Vulnerability: new("CVE-2026-1001"),
 			PathPattern:   schemas.PathPattern{"pkg:oci/image@*?repository_url=example.com/image", "*", "pkg:npm/@scope/lib@1.2.3"},
 			Status:        schemas.StatusNotAffected,
 			Justification: new(schemas.JustificationVulnerableCodeNotInExecutePath),
 			Timestamp:     timestamp("2026-12-02T10:00:00Z"),
 		},
 		{
-			Vulnerability:   "CVE-2026-1002",
+			Vulnerability:   new("CVE-2026-1002"),
 			PathPattern:     schemas.PathPattern{"pkg:npm/lib@>=2.0.0,<2.3.1", "*"},
 			Status:          schemas.StatusAffected,
 			ActionStatement: new("Upgrade to 2.3.1."),
@@ -119,16 +119,16 @@ func TestCSAF(t *testing.T) {
 	statements, err := Document([]byte(csafDocument))
 
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []schemas.PathPatternVEXStatement{
+	assert.ElementsMatch(t, []schemas.VEXStatement{
 		{
-			Vulnerability:   "CVE-2026-1001",
+			Vulnerability:   new("CVE-2026-1001"),
 			PathPattern:     schemas.PathPattern{"pkg:golang/lambda-time@*", "*", "pkg:golang/stdlib@v1.24.11"},
 			Status:          schemas.StatusNotAffected,
 			ImpactStatement: new("the vulnerable function is not called"),
 			Timestamp:       timestamp("2026-10-20T21:41:46Z"),
 		},
 		{
-			Vulnerability: "CVE-2026-1002",
+			Vulnerability: new("CVE-2026-1002"),
 			PathPattern:   schemas.PathPattern{"pkg:golang/lambda-time@*", "*"},
 			Status:        schemas.StatusNotAffected,
 			Justification: new(schemas.JustificationVulnerableCodeNotPresent),
@@ -157,9 +157,9 @@ func TestCSAF_ImpactThatRepeatsTheJustificationIsDropped(t *testing.T) {
 	}`))
 
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []schemas.PathPatternVEXStatement{
-		{Vulnerability: "CVE-2026-1001", PathPattern: schemas.PathPattern{"pkg:golang/a@v1.0.0", "*"}, Status: schemas.StatusNotAffected, Justification: new(schemas.JustificationVulnerableCodeNotPresent)},
-		{Vulnerability: "CVE-2026-1001", PathPattern: schemas.PathPattern{"pkg:golang/b@v1.0.0", "*"}, Status: schemas.StatusNotAffected, Justification: new(schemas.JustificationVulnerableCodeNotInExecutePath)},
+	assert.ElementsMatch(t, []schemas.VEXStatement{
+		{Vulnerability: new("CVE-2026-1001"), PathPattern: schemas.PathPattern{"pkg:golang/a@v1.0.0", "*"}, Status: schemas.StatusNotAffected, Justification: new(schemas.JustificationVulnerableCodeNotPresent)},
+		{Vulnerability: new("CVE-2026-1001"), PathPattern: schemas.PathPattern{"pkg:golang/b@v1.0.0", "*"}, Status: schemas.StatusNotAffected, Justification: new(schemas.JustificationVulnerableCodeNotInExecutePath)},
 	}, statements, "an impact without flag becomes the justification")
 }
 
@@ -167,9 +167,9 @@ func TestCycloneDX(t *testing.T) {
 	statements, err := Document([]byte(cycloneDXDocument))
 
 	require.NoError(t, err)
-	assert.Equal(t, []schemas.PathPatternVEXStatement{
+	assert.Equal(t, []schemas.VEXStatement{
 		{
-			Vulnerability:   "CVE-2026-1001",
+			Vulnerability:   new("CVE-2026-1001"),
 			PathPattern:     schemas.PathPattern{"pkg:oci/image@*", "*", "pkg:npm/lib@1.2.3"},
 			Status:          schemas.StatusNotAffected,
 			Justification:   new(schemas.JustificationVulnerableCodeNotInExecutePath),
@@ -177,14 +177,14 @@ func TestCycloneDX(t *testing.T) {
 			Timestamp:       timestamp("2026-11-02T00:00:00Z"),
 		},
 		{
-			Vulnerability:   "CVE-2026-1002",
+			Vulnerability:   new("CVE-2026-1002"),
 			PathPattern:     schemas.PathPattern{"pkg:oci/image@*", "*", "pkg:npm/other@2.0.0"},
 			Status:          schemas.StatusAffected,
 			ActionStatement: new("upgrade other"),
 			Timestamp:       timestamp("2026-11-01T00:00:00Z"),
 		},
 		{
-			Vulnerability:   "CVE-2026-1003",
+			Vulnerability:   new("CVE-2026-1003"),
 			PathPattern:     schemas.PathPattern{"pkg:oci/image@*", "*", "pkg:npm/lib@1.2.3"},
 			Status:          schemas.StatusNotAffected,
 			ImpactStatement: new("needs a debug build"),

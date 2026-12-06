@@ -11,10 +11,8 @@ import (
 
 const (
 	DatasetStatementsFile = "statements.gob"
-	CELStatementsFile     = "cel_statements.gob"
 
-	StatementsTable    = "statements"
-	CELStatementsTable = "cel_statements"
+	StatementsTable = "statements"
 
 	// published by the exchange from the votes of the instances, no collector may publish it
 	GlobalCrowdsourcedVexingDataset = "global-crowdsourced-vexing"
@@ -22,7 +20,7 @@ const (
 	SignatureHeader = "X-Artifact-Signature"
 )
 
-func StatementsIntegrity(statements []schemas.PathPatternVEXStatement) TableIntegrity {
+func StatementsIntegrity(statements []schemas.VEXStatement) TableIntegrity {
 	hashes := make([][32]byte, len(statements))
 	for i, statement := range statements {
 		hashes[i] = rowHash(canonicalStatement(statement))
@@ -30,19 +28,9 @@ func StatementsIntegrity(statements []schemas.PathPatternVEXStatement) TableInte
 	return tableIntegrity(StatementsTable, hashes)
 }
 
-func CELStatementsIntegrity(statements []schemas.CELVEXStatement) TableIntegrity {
-	hashes := make([][32]byte, len(statements))
-	for i, statement := range statements {
-		statement.ImportTime = time.Time{}
-		statement.Confidence = canonicalConfidence(statement.Confidence)
-		hashes[i] = rowHash(statement)
-	}
-	return tableIntegrity(CELStatementsTable, hashes)
-}
-
 // the importer reads the statements back from its database, which may store times in microseconds and the
 // confidence as float32. The archives carry no import time.
-func canonicalStatement(statement schemas.PathPatternVEXStatement) schemas.PathPatternVEXStatement {
+func canonicalStatement(statement schemas.VEXStatement) schemas.VEXStatement {
 	statement.ImportTime = time.Time{}
 	if statement.Timestamp != nil {
 		statement.Timestamp = new(canonicalTime(*statement.Timestamp))

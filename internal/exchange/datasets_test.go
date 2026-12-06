@@ -37,7 +37,7 @@ func collectorRequest(method, path, body, collectorID, secret string) *http.Requ
 	return request
 }
 
-func createDatasetStatements(t *testing.T, e *echo.Echo, dataset string, statements ...schemas.PathPatternVEXStatement) []schemas.DatasetStatement {
+func createDatasetStatements(t *testing.T, e *echo.Echo, dataset string, statements ...schemas.VEXStatement) []schemas.DatasetStatement {
 	t.Helper()
 	body, err := json.Marshal(statements)
 	require.NoError(t, err)
@@ -48,23 +48,23 @@ func createDatasetStatements(t *testing.T, e *echo.Echo, dataset string, stateme
 	return created
 }
 
-func createDatasetStatement(t *testing.T, e *echo.Echo, dataset string, statement schemas.PathPatternVEXStatement) schemas.DatasetStatement {
+func createDatasetStatement(t *testing.T, e *echo.Echo, dataset string, statement schemas.VEXStatement) schemas.DatasetStatement {
 	t.Helper()
 	created := createDatasetStatements(t, e, dataset, statement)
 	require.Len(t, created, 1)
 	return created[0]
 }
 
-func storedDatasetStatements(t *testing.T, db *gorm.DB) []database.DatasetPathPatternStatement {
+func storedDatasetStatements(t *testing.T, db *gorm.DB) []database.DatasetStatement {
 	t.Helper()
-	stored, err := database.GetAll[database.DatasetPathPatternStatement](db)
+	stored, err := database.GetAll[database.DatasetStatement](db)
 	require.NoError(t, err)
 	return stored
 }
 
-func rancherStatement(vulnerability string, pathPattern ...schemas.PathElement) schemas.PathPatternVEXStatement {
-	return schemas.PathPatternVEXStatement{
-		Vulnerability: vulnerability,
+func rancherStatement(vulnerability string, pathPattern ...schemas.PathElement) schemas.VEXStatement {
+	return schemas.VEXStatement{
+		Vulnerability: new(vulnerability),
 		PathPattern:   pathPattern,
 		Status:        schemas.StatusNotAffected,
 		Justification: new(schemas.JustificationVulnerableCodeNotInExecutePath),
@@ -85,7 +85,7 @@ func TestCreateDatasetStatement_UpdatesTheStatementWithTheSameVulnerabilityAndPa
 	updated := createDatasetStatement(t, e, "rancher", statement)
 	assert.Equal(t, created.ID, updated.ID)
 
-	stored, err := database.GetAll[database.DatasetPathPatternStatement](db)
+	stored, err := database.GetAll[database.DatasetStatement](db)
 	require.NoError(t, err)
 	require.Len(t, stored, 1)
 	assert.Equal(t, "golang", stored[0].Ecosystem)
@@ -98,14 +98,14 @@ func TestCreateDatasetStatement_RejectsInvalidStatements(t *testing.T) {
 	e, db := setupDatasetRoutes(t)
 	tooConfident := rancherStatement("CVE-2026-1001", "pkg:npm/lib@1.0.0")
 	tooConfident.Confidence = new(1.5)
-	for name, statement := range map[string]schemas.PathPatternVEXStatement{
+	for name, statement := range map[string]schemas.VEXStatement{
 		"purl without version":  rancherStatement("CVE-2026-1001", "pkg:golang/lambda-time", "*"),
 		"pattern without purl":  rancherStatement("CVE-2026-1001", "*"),
-		"missing justification": {Vulnerability: "CVE-2026-1001", PathPattern: schemas.PathPattern{"pkg:npm/lib@1.0.0"}, Status: schemas.StatusNotAffected},
+		"missing justification": {Vulnerability: new("CVE-2026-1001"), PathPattern: schemas.PathPattern{"pkg:npm/lib@1.0.0"}, Status: schemas.StatusNotAffected},
 		"confidence above 1":    tooConfident,
 	} {
 		t.Run(name, func(t *testing.T) {
-			body, _ := json.Marshal([]schemas.PathPatternVEXStatement{rancherStatement("CVE-2026-1002", "pkg:npm/lib@1.0.0"), statement})
+			body, _ := json.Marshal([]schemas.VEXStatement{rancherStatement("CVE-2026-1002", "pkg:npm/lib@1.0.0"), statement})
 			response := serve(e, collectorRequest(http.MethodPost, "/datasets/rancher/statements", string(body), "collector", testCollectorSecret))
 			assert.Equal(t, http.StatusBadRequest, response.Code)
 			assert.Empty(t, storedDatasetStatements(t, db), "a request with an invalid statement stores nothing")
@@ -157,7 +157,7 @@ func TestPruneDatasetStatements_DeletesTheStatementsNotImportedSinceTheFirstBatc
 	assert.Equal(t, int64(1), result.Deleted)
 	var remaining []string
 	for _, statement := range storedDatasetStatements(t, db) {
-		remaining = append(remaining, statement.Vulnerability)
+		remaining = append(remaining, *statement.Vulnerability)
 	}
 	assert.ElementsMatch(t, []string{"CVE-2026-1002", "CVE-2026-1003"}, remaining, "the statements of the first batch are kept, the import time survives the round trip")
 }
@@ -201,7 +201,7 @@ func TestDeleteDatasetStatements(t *testing.T) {
 
 func TestSecurity_DatasetStatements_RequireCollectorOfTheDataset(t *testing.T) {
 	e, db := setupDatasetRoutes(t)
-	body, _ := json.Marshal([]schemas.PathPatternVEXStatement{rancherStatement("CVE-2026-1001", "pkg:npm/lib@1.0.0")})
+	body, _ := json.Marshal([]schemas.VEXStatement{rancherStatement("CVE-2026-1001", "pkg:npm/lib@1.0.0")})
 	ids, _ := json.Marshal([]string{uuid.NewString()})
 	prune, _ := json.Marshal(PruneRequest{ImportedBefore: time.Now().Add(time.Hour)})
 
@@ -223,7 +223,7 @@ func TestSecurity_DatasetStatements_RequireCollectorOfTheDataset(t *testing.T) {
 		})
 	}
 
-	stored, err := database.GetAll[database.DatasetPathPatternStatement](db)
+	stored, err := database.GetAll[database.DatasetStatement](db)
 	require.NoError(t, err)
 	assert.Empty(t, stored)
 }
@@ -249,11 +249,11 @@ func TestLoadConfig(t *testing.T) {
 	})
 
 	invalid := map[string]string{
-		"short secret":         "collectors:\n  - id: collector\n    secret: short\n    datasets: [rancher]\n",
-		"unset secret":         "collectors:\n  - id: collector\n    secret: ${UNSET_TEST_COLLECTOR_SECRET}\n    datasets: [rancher]\n",
-		"no datasets":          "collectors:\n  - id: collector\n    secret: " + testCollectorSecret + "\n",
-		"duplicate id":         "collectors:\n  - {id: a, secret: " + testCollectorSecret + ", datasets: [x]}\n  - {id: a, secret: " + testCollectorSecret + ", datasets: [y]}\n",
-		"collector without id": "collectors:\n  - secret: " + testCollectorSecret + "\n    datasets: [rancher]\n",
+		"short secret":                       "collectors:\n  - id: collector\n    secret: short\n    datasets: [rancher]\n",
+		"unset secret":                       "collectors:\n  - id: collector\n    secret: ${UNSET_TEST_COLLECTOR_SECRET}\n    datasets: [rancher]\n",
+		"no datasets":                        "collectors:\n  - id: collector\n    secret: " + testCollectorSecret + "\n",
+		"duplicate id":                       "collectors:\n  - {id: a, secret: " + testCollectorSecret + ", datasets: [x]}\n  - {id: a, secret: " + testCollectorSecret + ", datasets: [y]}\n",
+		"collector without id":               "collectors:\n  - secret: " + testCollectorSecret + "\n    datasets: [rancher]\n",
 		"global crowdsourced vexing dataset": "collectors:\n  - id: collector\n    secret: " + testCollectorSecret + "\n    datasets: [global-crowdsourced-vexing]\n",
 	}
 	for name, content := range invalid {
