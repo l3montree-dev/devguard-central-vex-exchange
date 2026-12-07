@@ -15,4 +15,5 @@ WORKDIR /
 
 COPY --chown=53111:53111 --from=golang-builder /go/bin/app /
 
-CMD ["/app"]
+ENTRYPOINT ["/app"]
+CMD ["serve"]
