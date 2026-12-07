@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	MinimumVotersForRecommendation          = 1
-	MinimumInstanceAge                      = 0 * 24 * time.Hour
+	MinimumVotersForRecommendation          = 2
+	MinimumInstanceAge                      = 14 * 24 * time.Hour
 	MinimumShareDifferenceForRecommendation = 0.1 // 10 %
 	ConfidenceScorePerTrustUnit             = 0.1 // 10 %
 	TrustScoreDecreasePerLostVoting         = 0.01

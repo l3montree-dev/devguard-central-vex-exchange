@@ -244,7 +244,7 @@
         },
         "/artifacts/datasets/{dataset}": {
             "get": {
-                "description": "A tar.zst archive with the statements of the dataset as gob stream and an integrity file. The dataset global-crowdsourced-vexing holds the statements the instances voted for, with the result of the vote as confidence. The ETag is the sha256 of the archive, it only changes with the content. If the exchange signs its archives, the signature is in the X-Artifact-Signature header.",
+                "description": "A tar.zst archive with the statements of the dataset as gob stream and an integrity file. The dataset global-crowdsourced-vexing holds the statements the instances voted for, with the result of the vote as confidence. If a previous version was published, the archive also holds the upserted statements and the keys of the deleted ones since that version, and the integrity file names it as from_version. An instance on that version applies the diff, any other instance the complete statements. The ETag is the version, the sha256 of the statements file, it only changes with the content. If the exchange signs its archives, the signature is in the X-Artifact-Signature header.",
                 "operationId": "getDatasetArchive",
                 "parameters": [
                     {
@@ -277,7 +277,7 @@
                         "description": "the archive",
                         "headers": {
                             "ETag": {
-                                "description": "quoted sha256 of the archive",
+                                "description": "quoted sha256 of the statements file",
                                 "schema": {
                                     "type": "string"
                                 }
@@ -306,73 +306,6 @@
                     }
                 ],
                 "summary": "Download the archive of a dataset",
-                "tags": [
-                    "artifacts"
-                ]
-            }
-        },
-        "/artifacts/datasets/{dataset}/diff": {
-            "get": {
-                "description": "A tar.zst archive with the upserted path pattern and CEL statements and the keys of the deleted ones as gob streams and an integrity file covering the complete current version. It only exists for the previous version, for any other version the instance downloads the complete archive. The ETag is the version the instance reaches by applying it.",
-                "operationId": "getDatasetDiff",
-                "parameters": [
-                    {
-                        "description": "dataset",
-                        "in": "path",
-                        "name": "dataset",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "description": "ETag of the archive the instance has, without quotes",
-                        "in": "query",
-                        "name": "from",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "content": {
-                            "application/zstd": {
-                                "schema": {
-                                    "type": "string"
-                                }
-                            }
-                        },
-                        "description": "the archive",
-                        "headers": {
-                            "ETag": {
-                                "description": "quoted sha256 of the current archive",
-                                "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "X-Artifact-Signature": {
-                                "description": "base64 ECDSA signature of the diff",
-                                "schema": {
-                                    "type": "string"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "unknown instance or invalid signature"
-                    },
-                    "404": {
-                        "description": "no diff from this version, download the complete archive"
-                    }
-                },
-                "security": [
-                    {
-                        "InstanceSignature": []
-                    }
-                ],
-                "summary": "Download the changes of a dataset since its previous archive",
                 "tags": [
                     "artifacts"
                 ]

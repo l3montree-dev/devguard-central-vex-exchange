@@ -50,7 +50,6 @@ func (server *Server) RegisterRoutes(e *echo.Echo) {
 	instanceRoutes.POST("/vex-statements", server.SubmitStatements)
 	instanceRoutes.GET("/artifacts/datasets", server.ListDatasetArchives)
 	instanceRoutes.GET("/artifacts/datasets/:dataset", server.GetDatasetArchive)
-	instanceRoutes.GET("/artifacts/datasets/:dataset/diff", server.GetDatasetDiff)
 }
 
 // only for the API docs, echo writes this body for every error

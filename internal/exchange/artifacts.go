@@ -23,30 +23,20 @@ const (
 
 	datasetArchivePrefix = "datasets/"
 	archiveExtension     = ".tar.zst"
-	diffExtension        = ".diff" + archiveExtension
 	signatureExtension   = ".sig"
 )
 
-// no dots, so the archive of a dataset can neither leave its directory nor be mistaken for the diff of another one
+// no dots, so the archive of a dataset cannot leave its directory
 var validDatasetName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 
+// the version is the sha256 of the statements file, the archive itself also depends on the version its diff starts from
 type publishedArchive struct {
 	version   string
 	signature string
-	diff      *publishedDiff
-}
-
-type publishedDiff struct {
-	fromVersion string
-	signature   string
 }
 
 func (server *Server) archivePath(name string) string {
 	return filepath.Join(server.artifactDir, name+archiveExtension)
-}
-
-func (server *Server) diffPath(name string) string {
-	return filepath.Join(server.artifactDir, name+diffExtension)
 }
 
 func (server *Server) RunArtifactDaemon() {
@@ -97,40 +87,31 @@ func (server *Server) LoadArtifacts() error {
 }
 
 func (server *Server) loadArchive(name string) (publishedArchive, bool, error) {
-	version, err := archiveVersion(server.archivePath(name))
-	if errors.Is(err, os.ErrNotExist) {
+	path := server.archivePath(name)
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return publishedArchive{}, false, nil
 	}
-	if err != nil {
-		return publishedArchive{}, false, err
-	}
-	archive := publishedArchive{version: version}
-	if archive.signature, err = readSignature(server.archivePath(name)); err != nil {
-		return publishedArchive{}, false, err
-	}
-
-	diffPath := server.diffPath(name)
-	if _, err := os.Stat(diffPath); errors.Is(err, os.ErrNotExist) {
-		return archive, true, nil
-	}
-	dir, err := os.MkdirTemp("", "exchange-diff-")
+	dir, err := os.MkdirTemp("", "exchange-archive-")
 	if err != nil {
 		return publishedArchive{}, false, err
 	}
 	defer os.RemoveAll(dir)
-	if err := artifact.UntarZst(diffPath, dir); err != nil {
+	if err := artifact.UntarZst(path, dir); err != nil {
 		return publishedArchive{}, false, err
 	}
 	integrity, err := artifact.ReadIntegrity(dir)
 	if err != nil {
 		return publishedArchive{}, false, err
 	}
-	signature, err := readSignature(diffPath)
+	statements, ok := integrity.File(artifact.DatasetStatementsFile)
+	if !ok {
+		return publishedArchive{}, false, fmt.Errorf("%s is not part of the archive", artifact.DatasetStatementsFile)
+	}
+	signature, err := readSignature(path)
 	if err != nil {
 		return publishedArchive{}, false, err
 	}
-	archive.diff = &publishedDiff{fromVersion: integrity.FromVersion, signature: signature}
-	return archive, true, nil
+	return publishedArchive{version: statements.SHA256, signature: signature}, true, nil
 }
 
 // an archive whose content did not change stays untouched, so the instances can skip the download
@@ -175,7 +156,9 @@ func (server *Server) publishDataset(name, dataset string) error {
 	return server.publishArchive(name, statements)
 }
 
-// the archives are built next to their destination, a rename within one file system is atomic
+// the archives are built next to their destination, a rename within one file system is atomic.
+// Like the vulndb, the archive carries the diff to the previous version next to the complete statements, the
+// instance applies the diff if it is on that version and the complete statements otherwise.
 func (server *Server) publishArchive(name string, statements []schemas.VEXStatement) error {
 	dir, err := os.MkdirTemp(server.artifactDir, ".publish-")
 	if err != nil {
@@ -183,17 +166,15 @@ func (server *Server) publishArchive(name string, statements []schemas.VEXStatem
 	}
 	defer os.RemoveAll(dir)
 
-	tables := []artifact.TableIntegrity{artifact.StatementsIntegrity(statements)}
-	// no import timestamp, an archive of the same content has to be the same
-	archivePath, err := writeArchive(filepath.Join(dir, "archive"), artifact.Integrity{TableIntegrity: tables},
-		gobFile(artifact.DatasetStatementsFile, statements))
+	contentDir := filepath.Join(dir, "archive")
+	if err := os.Mkdir(contentDir, 0o755); err != nil {
+		return err
+	}
+	statementsFile, err := writeArchiveFile(contentDir, gobFile(artifact.DatasetStatementsFile, statements))
 	if err != nil {
 		return err
 	}
-	version, err := archiveVersion(archivePath)
-	if err != nil {
-		return err
-	}
+	version := statementsFile.SHA256
 
 	server.artifactsMutex.RLock()
 	previous, hasPrevious := server.archives[name]
@@ -202,8 +183,10 @@ func (server *Server) publishArchive(name string, statements []schemas.VEXStatem
 		return server.resign(name, previous)
 	}
 
-	next := publishedArchive{version: version}
-	var diffPath string
+	integrity := artifact.Integrity{
+		Files:          []artifact.FileIntegrity{statementsFile},
+		TableIntegrity: []artifact.TableIntegrity{artifact.StatementsIntegrity(statements)},
+	}
 	if hasPrevious {
 		previousDir := filepath.Join(dir, "previous")
 		if err := artifact.UntarZst(server.archivePath(name), previousDir); err != nil {
@@ -214,40 +197,32 @@ func (server *Server) publishArchive(name string, statements []schemas.VEXStatem
 			return fmt.Errorf("could not read the previous version: %w", err)
 		}
 		upserted, deleted := artifact.Diff(previousStatements, statements)
-		integrity := artifact.Integrity{TableIntegrity: tables, FromVersion: previous.version}
-		if diffPath, err = writeArchive(filepath.Join(dir, "diff"), integrity,
-			gobFile(artifact.UpsertedFile, upserted), gobFile(artifact.DeletedFile, deleted)); err != nil {
-			return err
+		for _, file := range []archiveFile{gobFile(artifact.UpsertedFile, upserted), gobFile(artifact.DeletedFile, deleted)} {
+			fileIntegrity, err := writeArchiveFile(contentDir, file)
+			if err != nil {
+				return err
+			}
+			integrity.Files = append(integrity.Files, fileIntegrity)
 		}
-		next.diff = &publishedDiff{fromVersion: previous.version}
+		integrity.FromVersion = previous.version
 	}
 
-	if next.signature, err = server.sign(archivePath); err != nil {
+	archivePath, err := packArchive(contentDir, integrity)
+	if err != nil {
 		return err
 	}
-	if next.diff != nil {
-		if next.diff.signature, err = server.sign(diffPath); err != nil {
-			return err
-		}
+	next := publishedArchive{version: version}
+	if next.signature, err = server.sign(archivePath); err != nil {
+		return err
 	}
 
 	server.artifactsMutex.Lock()
 	defer server.artifactsMutex.Unlock()
-	if err := installArchive(diffPath, server.diffPath(name), next.diff.signatureOrEmpty()); err != nil {
-		return err
-	}
 	if err := installArchive(archivePath, server.archivePath(name), next.signature); err != nil {
 		return err
 	}
 	server.archives[name] = next
 	return nil
-}
-
-func (diff *publishedDiff) signatureOrEmpty() string {
-	if diff == nil {
-		return ""
-	}
-	return diff.signature
 }
 
 // the content is unchanged, but a signing key may have been added or removed since
@@ -259,23 +234,11 @@ func (server *Server) resign(name string, archive publishedArchive) error {
 	if archive.signature, err = server.sign(server.archivePath(name)); err != nil {
 		return err
 	}
-	if archive.diff != nil {
-		diff := *archive.diff
-		if diff.signature, err = server.sign(server.diffPath(name)); err != nil {
-			return err
-		}
-		archive.diff = &diff
-	}
 
 	server.artifactsMutex.Lock()
 	defer server.artifactsMutex.Unlock()
 	if err := writeSignature(server.archivePath(name), archive.signature); err != nil {
 		return err
-	}
-	if archive.diff != nil {
-		if err := writeSignature(server.diffPath(name), archive.diff.signature); err != nil {
-			return err
-		}
 	}
 	server.archives[name] = archive
 	return nil
@@ -287,9 +250,6 @@ func (server *Server) removeArchivesExcept(published map[string]struct{}) error 
 	for name := range server.archives {
 		if _, ok := published[name]; ok || !strings.HasPrefix(name, datasetArchivePrefix) {
 			continue
-		}
-		if err := installArchive("", server.diffPath(name), ""); err != nil {
-			return err
 		}
 		if err := installArchive("", server.archivePath(name), ""); err != nil {
 			return err
@@ -355,22 +315,18 @@ func gobFile[T any](name string, items []T) archiveFile {
 	return archiveFile{name: name, items: len(items), write: func(path string) error { return artifact.WriteGobItems(path, items) }}
 }
 
-func writeArchive(dir string, integrity artifact.Integrity, files ...archiveFile) (string, error) {
-	if err := os.Mkdir(dir, 0o755); err != nil {
-		return "", err
+func writeArchiveFile(dir string, file archiveFile) (artifact.FileIntegrity, error) {
+	path := filepath.Join(dir, file.name)
+	if err := file.write(path); err != nil {
+		return artifact.FileIntegrity{}, err
 	}
-	paths := make([]string, 0, len(files)+1)
-	for _, file := range files {
-		path := filepath.Join(dir, file.name)
-		if err := file.write(path); err != nil {
-			return "", err
-		}
-		fileIntegrity, err := artifact.NewFileIntegrity(path, file.items)
-		if err != nil {
-			return "", err
-		}
-		integrity.Files = append(integrity.Files, fileIntegrity)
-		paths = append(paths, path)
+	return artifact.NewFileIntegrity(path, file.items)
+}
+
+func packArchive(dir string, integrity artifact.Integrity) (string, error) {
+	paths := make([]string, 0, len(integrity.Files)+1)
+	for _, file := range integrity.Files {
+		paths = append(paths, filepath.Join(dir, file.Name))
 	}
 	integrityPath, err := artifact.WriteIntegrity(dir, integrity)
 	if err != nil {
@@ -390,11 +346,6 @@ func readGobItemsIfExists[T any](dir, name string) ([]T, error) {
 		return nil, nil
 	}
 	return items, err
-}
-
-func archiveVersion(path string) (string, error) {
-	integrity, err := artifact.NewFileIntegrity(path, 0)
-	return integrity.SHA256, err
 }
 
 // ListDatasetArchives godoc
@@ -425,13 +376,13 @@ func (server *Server) ListDatasetArchives(ctx echo.Context) error {
 //
 //	@ID				getDatasetArchive
 //	@Summary		Download the archive of a dataset
-//	@Description	A tar.zst archive with the statements of the dataset as gob stream and an integrity file. The dataset global-crowdsourced-vexing holds the statements the instances voted for, with the result of the vote as confidence. The ETag is the sha256 of the archive, it only changes with the content. If the exchange signs its archives, the signature is in the X-Artifact-Signature header.
+//	@Description	A tar.zst archive with the statements of the dataset as gob stream and an integrity file. The dataset global-crowdsourced-vexing holds the statements the instances voted for, with the result of the vote as confidence. If a previous version was published, the archive also holds the upserted statements and the keys of the deleted ones since that version, and the integrity file names it as from_version. An instance on that version applies the diff, any other instance the complete statements. The ETag is the version, the sha256 of the statements file, it only changes with the content. If the exchange signs its archives, the signature is in the X-Artifact-Signature header.
 //	@Tags			artifacts
 //	@Produce		application/zstd
 //	@Param			dataset			path		string	true	"dataset"
 //	@Param			If-None-Match	header		string	false	"ETag of the archive the instance has"
 //	@Success		200				{string}	string	"the archive"
-//	@Header			200				{string}	ETag					"quoted sha256 of the archive"
+//	@Header			200				{string}	ETag					"quoted sha256 of the statements file"
 //	@Header			200				{string}	X-Artifact-Signature	"base64 ECDSA signature of the archive"
 //	@Success		304
 //	@Failure		401	"unknown instance or invalid signature"
@@ -440,26 +391,6 @@ func (server *Server) ListDatasetArchives(ctx echo.Context) error {
 //	@Router			/artifacts/datasets/{dataset} [get]
 func (server *Server) GetDatasetArchive(ctx echo.Context) error {
 	return server.serveArchive(ctx, datasetArchivePrefix+ctx.Param("dataset"))
-}
-
-// GetDatasetDiff godoc
-//
-//	@ID				getDatasetDiff
-//	@Summary		Download the changes of a dataset since its previous archive
-//	@Description	A tar.zst archive with the upserted path pattern and CEL statements and the keys of the deleted ones as gob streams and an integrity file covering the complete current version. It only exists for the previous version, for any other version the instance downloads the complete archive. The ETag is the version the instance reaches by applying it.
-//	@Tags			artifacts
-//	@Produce		application/zstd
-//	@Param			dataset	path		string	true	"dataset"
-//	@Param			from	query		string	true	"ETag of the archive the instance has, without quotes"
-//	@Success		200		{string}	string	"the archive"
-//	@Header			200		{string}	ETag					"quoted sha256 of the current archive"
-//	@Header			200		{string}	X-Artifact-Signature	"base64 ECDSA signature of the diff"
-//	@Failure		401		"unknown instance or invalid signature"
-//	@Failure		404		"no diff from this version, download the complete archive"
-//	@Security		InstanceSignature
-//	@Router			/artifacts/datasets/{dataset}/diff [get]
-func (server *Server) GetDatasetDiff(ctx echo.Context) error {
-	return server.serveDiff(ctx, datasetArchivePrefix+ctx.Param("dataset"))
 }
 
 func (server *Server) serveArchive(ctx echo.Context, name string) error {
@@ -472,20 +403,6 @@ func (server *Server) serveArchive(ctx echo.Context, name string) error {
 	}
 	defer file.Close()
 	return serveFile(ctx, file, archive.version, archive.signature)
-}
-
-func (server *Server) serveDiff(ctx echo.Context, name string) error {
-	from := ctx.QueryParam("from")
-	server.artifactsMutex.RLock()
-	archive, ok := server.archives[name]
-	ok = ok && archive.diff != nil && from != "" && archive.diff.fromVersion == from
-	file, err := openArchive(ok, server.diffPath(name))
-	server.artifactsMutex.RUnlock()
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	return serveFile(ctx, file, archive.version, archive.diff.signature)
 }
 
 // the map holds only the published archives, a name from the request never reaches the file system unchecked

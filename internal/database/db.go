@@ -17,10 +17,6 @@ func Init() (*gorm.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("could not open database: %w", err)
 	}
-
-	if err := Migrate(db); err != nil {
-		return nil, fmt.Errorf("could not migrate database: %w", err)
-	}
 	return db, nil
 }
 

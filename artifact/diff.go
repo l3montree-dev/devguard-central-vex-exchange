@@ -7,8 +7,8 @@ import (
 	"github.com/l3montree-dev/devguard-central-vex-exchange/schemas"
 )
 
-// the table integrity of a diff covers the complete current version, so the importer can verify its whole database
-// after applying it
+// the diff is part of the archive of the complete version, its table integrity lets the importer verify its whole
+// database after applying it
 const (
 	UpsertedFile = "upserted.gob"
 	DeletedFile  = "deleted.gob"
