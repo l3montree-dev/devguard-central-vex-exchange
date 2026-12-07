@@ -54,6 +54,19 @@ func ReplaceStatementsForInstance(db *gorm.DB, instanceID uuid.UUID, statements 
 	})
 }
 
+func GetStatementsOfInstances(db *gorm.DB, instanceIDs []uuid.UUID) ([]CrowdsourcedStatement, error) {
+	if len(instanceIDs) == 0 {
+		return nil, nil
+	}
+	values := make([]string, len(instanceIDs))
+	for i, id := range instanceIDs {
+		values[i] = id.String()
+	}
+	var statements []CrowdsourcedStatement
+	err := db.Where("instance_id = ANY(?::uuid[])", pq.Array(values)).Find(&statements).Error
+	return statements, err
+}
+
 func DeleteStatementsOlderThan(db *gorm.DB, cutoffTime time.Time) error {
 	return db.Where("updated_at < ?", cutoffTime).Delete(&CrowdsourcedStatement{}).Error
 }

@@ -1,6 +1,8 @@
 package exchange
 
 import (
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -11,8 +13,8 @@ import (
 )
 
 const (
-	MinimumVotersForRecommendation          = 3
-	MinimumInstanceAge                      = 30 * 24 * time.Hour
+	MinimumVotersForRecommendation          = 1
+	MinimumInstanceAge                      = 0 * 24 * time.Hour
 	MinimumShareDifferenceForRecommendation = 0.1 // 10 %
 	ConfidenceScorePerTrustUnit             = 0.1 // 10 %
 	TrustScoreDecreasePerLostVoting         = 0.01
@@ -21,17 +23,17 @@ const (
 
 func (server *Server) UpdateRecommendations() error {
 	return server.db.Transaction(func(tx *gorm.DB) error {
-		statements, err := database.GetAll[database.CrowdsourcedStatement](tx)
-		if err != nil {
-			return err
-		}
-
 		instances, err := database.GetAll[database.Instance](tx)
 		if err != nil {
 			return err
 		}
 
 		eligibleInstances := filterEligibleInstances(instances, time.Now())
+
+		statements, err := database.GetStatementsOfInstances(tx, slices.Collect(maps.Keys(eligibleInstances)))
+		if err != nil {
+			return err
+		}
 
 		lostVotingsPerInstance := make(map[uuid.UUID]int)
 		recommendations := voteOnCandidates(statements, eligibleInstances, lostVotingsPerInstance, func(winningVote database.CrowdsourcedStatement, confidence float64) (database.DatasetStatement, bool) {
