@@ -435,13 +435,13 @@ func TestSecurity_MinInstanceAge(t *testing.T) {
 
 	t.Run("young instances are not counted", func(t *testing.T) {
 		expression := testExpression("CVE-young")
-		createVoters(t, db, 2, "age-old", expression, testAssessmentPrimary, 0.8, oldInstance())
+		createVoters(t, db, MinimumVotersForRecommendation-1, "age-old", expression, testAssessmentPrimary, 0.8, oldInstance())
 		createVoters(t, db, 2, "age-young", expression, testAssessmentPrimary, 0.8, youngInstance())
 
 		require.NoError(t, server.UpdateRecommendations())
 
 		_, ok := findRecommendation(getRecommendations(t, db), expression)
-		assert.False(t, ok, "only 2 instances are old enough, which is below the voter threshold")
+		assert.False(t, ok, "not enough instances are old enough to reach the voter threshold")
 	})
 
 	t.Run("instances older than the minimum age are counted", func(t *testing.T) {
@@ -514,7 +514,7 @@ func TestSecurity_TieBreaking(t *testing.T) {
 func TestSecurity_BlockedInstancesAreIgnored(t *testing.T) {
 	server, db := setupServer(t)
 	expression := testExpression("CVE-blocked")
-	createVoters(t, db, 2, "active", expression, testAssessmentPrimary, 0.8, oldInstance())
+	createVoters(t, db, MinimumVotersForRecommendation-1, "active", expression, testAssessmentPrimary, 0.8, oldInstance())
 	blocked := createVoters(t, db, 1, "blocked", expression, testAssessmentPrimary, 0.8, oldInstance())
 	require.NoError(t, db.Model(&database.Instance{}).Where("id = ?", blocked[0].ID).Update("status", database.InstanceStatusBlocked).Error)
 
@@ -527,7 +527,7 @@ func TestSecurity_BlockedInstancesAreIgnored(t *testing.T) {
 func TestSecurity_InstancesWithoutTrustAreIgnored(t *testing.T) {
 	server, db := setupServer(t)
 	expression := testExpression("CVE-zero-trust")
-	createVoters(t, db, 2, "trusted", expression, testAssessmentPrimary, 0.8, oldInstance())
+	createVoters(t, db, MinimumVotersForRecommendation-1, "trusted", expression, testAssessmentPrimary, 0.8, oldInstance())
 	untrusted := createVoters(t, db, 2, "untrusted", expression, testAssessmentPrimary, 0.8, oldInstance())
 	// set the trust score to 0 afterwards, since GORM replaces a zero value with the column default on create
 	for _, instance := range untrusted {
@@ -543,7 +543,7 @@ func TestSecurity_InstancesWithoutTrustAreIgnored(t *testing.T) {
 func TestSecurity_InstancesWithoutDynamicTrustAreIgnored(t *testing.T) {
 	server, db := setupServer(t)
 	expression := testExpression("CVE-zero-dynamic-trust")
-	createVoters(t, db, 2, "trusted", expression, testAssessmentPrimary, 0.8, oldInstance())
+	createVoters(t, db, MinimumVotersForRecommendation-1, "trusted", expression, testAssessmentPrimary, 0.8, oldInstance())
 	untrusted := createVoters(t, db, 2, "untrusted", expression, testAssessmentPrimary, 0.8, oldInstance())
 	for _, instance := range untrusted {
 		setDynamicTrustScore(t, db, instance.ID, 0)
