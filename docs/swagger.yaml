@@ -533,3 +533,8 @@ paths:
       summary: Submit the statements of an instance
       tags:
       - statements
+security:
+- InstanceSignature: []
+- CollectorSecret: []
+servers:
+- url: https://api.exploitability-exchange.org

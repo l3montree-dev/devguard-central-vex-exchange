@@ -1,6 +1,9 @@
 // @title			Exploitability Exchange
 // @version		1.0
 // @description	DevGuard instances submit their VEX statements, the exchange votes on them and publishes the result as the dataset global-crowdsourced-vexing. Collectors publish the statements of upstream datasets. The exchange packs every dataset into an archive every 12 hours, which instances download.
+// @servers.url	https://api.exploitability-exchange.org
+// @security		InstanceSignature
+// @security		CollectorSecret
 package main
 
 // every security scheme needs its own comment block, swag names all schemes of a block after the first one

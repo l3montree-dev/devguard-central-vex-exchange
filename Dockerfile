@@ -15,5 +15,7 @@ WORKDIR /
 
 COPY --chown=53111:53111 --from=golang-builder /go/bin/app /
 
+HEALTHCHECK NONE
+
 ENTRYPOINT ["/app"]
 CMD ["serve"]
