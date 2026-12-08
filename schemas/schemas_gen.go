@@ -14,8 +14,9 @@ const JustificationVulnerableCodeNotPresent Justification = "vulnerable_code_not
 
 // Either the wildcard "*" or a purl. The version of a purl is required and is a
 // semver constraint like >=1.0.0,<2.0.0, an exact version like 1.5.0 or * for
-// every version. Every qualifier of the pattern purl has to be present on the
-// matched purl.
+// every version. The version follows the last @, the namespace may contain an
+// unencoded @ like the scope of an npm package. Every qualifier of the pattern
+// purl has to be present on the matched purl.
 type PathElement string
 
 // The dependency paths the statement applies to, from the root towards the
