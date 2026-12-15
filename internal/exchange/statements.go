@@ -57,7 +57,7 @@ func validStatements(instanceID uuid.UUID, submission schemas.VEXSubmission, imp
 	dropped := 0
 	for _, statement := range submission.Statements {
 		statement, err := normalize.Statement(statement)
-		if err != nil {
+		if err != nil || slices.Contains(statement.PathPattern, "ROOT") {
 			dropped++
 			continue
 		}
