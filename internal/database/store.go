@@ -130,11 +130,11 @@ func DatasetsWithStatements(db *gorm.DB) ([]string, error) {
 
 // In one snapshot, a vote may replace the dataset between two batches. FindInBatches orders by id, so the same
 // statements always end up in the same archive.
-func GetDatasetStatements(db *gorm.DB, dataset string) ([]schemas.VEXStatement, error) {
+func GetNotAffectedDatasetStatements(db *gorm.DB, dataset string) ([]schemas.VEXStatement, error) {
 	var statements []schemas.VEXStatement
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var batch []DatasetStatement
-		return tx.Where("dataset = ?", dataset).FindInBatches(&batch, 10_000, func(*gorm.DB, int) error {
+		return tx.Where("dataset = ? AND status != ?", dataset, schemas.StatusAffected).FindInBatches(&batch, 10_000, func(*gorm.DB, int) error {
 			for _, statement := range batch {
 				statements = append(statements, statement.VEXStatement)
 			}
