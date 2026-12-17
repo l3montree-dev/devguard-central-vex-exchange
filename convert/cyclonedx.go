@@ -64,6 +64,10 @@ func CycloneDX(bom *cdx.BOM) []schemas.VEXStatement {
 		if !ok {
 			continue
 		}
+		confidence, ok := devGuardConfidence(vulnerability)
+		if !ok {
+			continue
+		}
 		var label string
 		if justification, ok := cycloneDXJustifications[vulnerability.Analysis.Justification]; ok {
 			label = string(justification)
@@ -99,7 +103,7 @@ func CycloneDX(bom *cdx.BOM) []schemas.VEXStatement {
 					Justification:   justification(status, label),
 					ImpactStatement: nonEmpty(vulnerability.Analysis.Detail),
 					Timestamp:       timestamp,
-					Confidence:      devGuardConfidence(vulnerability),
+					Confidence:      confidence,
 				}
 				if status == schemas.StatusAffected {
 					statement.ImpactStatement = nil
@@ -139,10 +143,10 @@ func devGuardVulnerabilityPaths(vulnerability cdx.Vulnerability, product string)
 	return patterns
 }
 
-// an invalid confidence is dropped, which makes the statement authoritative
-func devGuardConfidence(vulnerability cdx.Vulnerability) *float64 {
+// false for an invalid confidence - dropping it would make the statement authoritative
+func devGuardConfidence(vulnerability cdx.Vulnerability) (*float64, bool) {
 	if vulnerability.Properties == nil {
-		return nil
+		return nil, true
 	}
 	for _, property := range *vulnerability.Properties {
 		if property.Name != "devguard:confidence" {
@@ -150,9 +154,9 @@ func devGuardConfidence(vulnerability cdx.Vulnerability) *float64 {
 		}
 		confidence, err := strconv.ParseFloat(property.Value, 64)
 		if err != nil || confidence < 0 || confidence > 1 {
-			return nil
+			return nil, false
 		}
-		return &confidence
+		return &confidence, true
 	}
-	return nil
+	return nil, true
 }

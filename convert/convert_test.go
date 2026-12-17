@@ -220,7 +220,7 @@ func TestCycloneDX_DevGuardVulnerabilityPaths(t *testing.T) {
 }
 
 func TestCycloneDX_DevGuardConfidence(t *testing.T) {
-	confidence := func(value string) *float64 {
+	convert := func(value string) []schemas.VEXStatement {
 		statements, err := Document([]byte(`{
 			"bomFormat": "CycloneDX",
 			"vulnerabilities": [{
@@ -231,15 +231,17 @@ func TestCycloneDX_DevGuardConfidence(t *testing.T) {
 			}]
 		}`))
 		require.NoError(t, err)
-		require.Len(t, statements, 1)
-		return statements[0].Confidence
+		return statements
 	}
 
-	assert.Equal(t, new(0.8), confidence("0.8"))
-	assert.Equal(t, new(1.0), confidence("1"))
-	assert.Nil(t, confidence("1.5"), "a confidence above 1 is dropped")
-	assert.Nil(t, confidence("-0.1"), "a negative confidence is dropped")
-	assert.Nil(t, confidence("high"), "a confidence that is no number is dropped")
+	for value, expected := range map[string]float64{"0.8": 0.8, "1": 1} {
+		statements := convert(value)
+		require.Len(t, statements, 1)
+		assert.Equal(t, new(expected), statements[0].Confidence)
+	}
+	for _, value := range []string{"1.5", "-0.1", "high"} {
+		assert.Empty(t, convert(value), "a statement with the invalid confidence %q must not become authoritative", value)
+	}
 }
 
 func TestCSAF_DevGuardExportsExactPaths(t *testing.T) {
