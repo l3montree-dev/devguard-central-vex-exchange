@@ -149,7 +149,7 @@ func TestPublishArtifacts_PublishesTheCELStatementsOfADataset(t *testing.T) {
 	pathPatternStatement, ok := database.NewDatasetStatement(statement)
 	require.True(t, ok)
 	require.NoError(t, db.Create(&pathPatternStatement).Error)
-	celStatement, _ := database.NewDatasetStatement(schemas.VEXStatement{Dataset: new(artifact.GlobalCrowdsourcedVexingDataset), CELExpression: new(testExpression("CVE-2026-1002")), Status: schemas.StatusAffected, ActionStatement: new("update"), Confidence: new(0.25)})
+	celStatement, _ := database.NewDatasetStatement(schemas.VEXStatement{Dataset: new(artifact.GlobalCrowdsourcedVexingDataset), CELExpression: new(testExpression("CVE-2026-1002")), Status: schemas.StatusNotAffected, Justification: new(schemas.JustificationVulnerableCodeNotInExecutePath), Confidence: new(0.25)})
 	require.NoError(t, db.Create(&celStatement).Error)
 
 	require.NoError(t, server.PublishArtifacts())
