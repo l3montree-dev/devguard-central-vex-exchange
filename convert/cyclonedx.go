@@ -110,6 +110,24 @@ func CycloneDX(bom *cdx.BOM) []schemas.VEXStatement {
 	return statements
 }
 
+// the metadata component is the product, a product without purl is named, e.g. the artifact of a DevGuard export
+func cycloneDXProducts(bom *cdx.BOM) []string {
+	if bom.Metadata == nil || bom.Metadata.Component == nil {
+		return nil
+	}
+	product := bom.Metadata.Component
+	switch {
+	case product.PackageURL != "":
+		return []string{string(pathElement(product.PackageURL))}
+	case product.Name != "" && product.Version != "":
+		return []string{product.Name + "@" + product.Version}
+	case product.Name != "":
+		return []string{product.Name}
+	default:
+		return nil
+	}
+}
+
 // DevGuard states the dependency paths it decided a vulnerability on, a BOM only names the vulnerable component. A path
 // starts below the product, which is the artifact, so the product anchors the pattern at the root of the path.
 func devGuardVulnerabilityPaths(vulnerability cdx.Vulnerability, product string) []schemas.PathPattern {
