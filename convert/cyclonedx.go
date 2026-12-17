@@ -2,6 +2,7 @@ package convert
 
 import (
 	"encoding/json"
+	"strconv"
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
 	"github.com/l3montree-dev/devguard-central-vex-exchange/schemas"
@@ -98,6 +99,7 @@ func CycloneDX(bom *cdx.BOM) []schemas.VEXStatement {
 					Justification:   justification(status, label),
 					ImpactStatement: nonEmpty(vulnerability.Analysis.Detail),
 					Timestamp:       timestamp,
+					Confidence:      devGuardConfidence(vulnerability),
 				}
 				if status == schemas.StatusAffected {
 					statement.ImpactStatement = nil
@@ -135,4 +137,22 @@ func devGuardVulnerabilityPaths(vulnerability cdx.Vulnerability, product string)
 		patterns = append(patterns, pattern)
 	}
 	return patterns
+}
+
+// an invalid confidence is dropped, which makes the statement authoritative
+func devGuardConfidence(vulnerability cdx.Vulnerability) *float64 {
+	if vulnerability.Properties == nil {
+		return nil
+	}
+	for _, property := range *vulnerability.Properties {
+		if property.Name != "devguard:confidence" {
+			continue
+		}
+		confidence, err := strconv.ParseFloat(property.Value, 64)
+		if err != nil || confidence < 0 || confidence > 1 {
+			return nil
+		}
+		return &confidence
+	}
+	return nil
 }

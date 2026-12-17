@@ -219,6 +219,29 @@ func TestCycloneDX_DevGuardVulnerabilityPaths(t *testing.T) {
 	}, patterns, "the paths DevGuard decided on, anchored at the product, replace the component of the product")
 }
 
+func TestCycloneDX_DevGuardConfidence(t *testing.T) {
+	confidence := func(value string) *float64 {
+		statements, err := Document([]byte(`{
+			"bomFormat": "CycloneDX",
+			"vulnerabilities": [{
+				"id": "CVE-2026-1001",
+				"affects": [{"ref": "pkg:npm/lib@1.2.3"}],
+				"analysis": {"state": "not_affected", "justification": "code_not_reachable"},
+				"properties": [{"name": "devguard:confidence", "value": "` + value + `"}]
+			}]
+		}`))
+		require.NoError(t, err)
+		require.Len(t, statements, 1)
+		return statements[0].Confidence
+	}
+
+	assert.Equal(t, new(0.8), confidence("0.8"))
+	assert.Equal(t, new(1.0), confidence("1"))
+	assert.Nil(t, confidence("1.5"), "a confidence above 1 is dropped")
+	assert.Nil(t, confidence("-0.1"), "a negative confidence is dropped")
+	assert.Nil(t, confidence("high"), "a confidence that is no number is dropped")
+}
+
 func TestCSAF_DevGuardExportsExactPaths(t *testing.T) {
 	document := func(generator string) string {
 		return `{
