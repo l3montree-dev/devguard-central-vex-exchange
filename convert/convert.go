@@ -52,11 +52,12 @@ func Document(document []byte) ([]schemas.VEXStatement, []string, error) {
 	}
 }
 
-// the converters put the product first in every path pattern
 func statedProducts(statements []schemas.VEXStatement) []string {
 	products := make([]string, 0, len(statements))
 	for _, statement := range statements {
-		products = append(products, string(statement.PathPattern[0]))
+		if product := statement.PathPattern.StatedPackage(); product != "" {
+			products = append(products, product)
+		}
 	}
 	slices.Sort(products)
 	return slices.Compact(products)

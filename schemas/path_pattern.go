@@ -71,6 +71,15 @@ type PurlIndex struct {
 	Version            string `gorm:"type:text"`
 }
 
+func (pattern PathPattern) StatedPackage() string {
+	for _, element := range pattern {
+		if strings.HasPrefix(string(element), "pkg:") {
+			return string(element)
+		}
+	}
+	return ""
+}
+
 func NewPurlIndex(pattern PathPattern) (PurlIndex, bool) {
 	for i := len(pattern) - 1; i >= 0; i-- {
 		if ecosystem, purlWithoutVersion, version, ok := pattern[i].Split(); ok {
