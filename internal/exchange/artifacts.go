@@ -146,7 +146,7 @@ func (server *Server) PublishArtifacts() error {
 // a prune run of a collector renews every import time, with it the archive and its diff would change completely
 // although the data did not
 func (server *Server) publishDataset(name, dataset string) error {
-	statements, err := database.GetDatasetStatements(server.db, dataset)
+	statements, err := database.GetNotAffectedDatasetStatements(server.db, dataset)
 	if err != nil {
 		return fmt.Errorf("could not load the statements: %w", err)
 	}
