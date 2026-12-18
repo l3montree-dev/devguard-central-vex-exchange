@@ -94,9 +94,10 @@ func timestamp(value string) *time.Time {
 }
 
 func TestOpenVEX(t *testing.T) {
-	statements, err := Document([]byte(openVEXDocument))
+	statements, products, err := Document([]byte(openVEXDocument))
 
 	require.NoError(t, err)
+	assert.Equal(t, []string{"pkg:npm/lib@>=2.0.0,<2.3.1", "pkg:oci/image@*?repository_url=example.com/image"}, products)
 	assert.Equal(t, []schemas.VEXStatement{
 		{
 			Vulnerability: new("CVE-2026-1001"),
@@ -116,9 +117,10 @@ func TestOpenVEX(t *testing.T) {
 }
 
 func TestCSAF(t *testing.T) {
-	statements, err := Document([]byte(csafDocument))
+	statements, products, err := Document([]byte(csafDocument))
 
 	require.NoError(t, err)
+	assert.Equal(t, []string{"pkg:golang/lambda-time@*"}, products)
 	assert.ElementsMatch(t, []schemas.VEXStatement{
 		{
 			Vulnerability:   new("CVE-2026-1001"),
@@ -138,7 +140,7 @@ func TestCSAF(t *testing.T) {
 }
 
 func TestCSAF_ImpactThatRepeatsTheJustificationIsDropped(t *testing.T) {
-	statements, err := Document([]byte(`{
+	statements, _, err := Document([]byte(`{
 		"document": {"category": "csaf_vex"},
 		"product_tree": {"branches": [
 			{"category": "product_name", "name": "a", "product": {"product_id": "a", "product_identification_helper": {"purl": "pkg:golang/a@v1.0.0"}}},
@@ -164,9 +166,10 @@ func TestCSAF_ImpactThatRepeatsTheJustificationIsDropped(t *testing.T) {
 }
 
 func TestCycloneDX(t *testing.T) {
-	statements, err := Document([]byte(cycloneDXDocument))
+	statements, products, err := Document([]byte(cycloneDXDocument))
 
 	require.NoError(t, err)
+	assert.Equal(t, []string{"pkg:oci/image@*"}, products)
 	assert.Equal(t, []schemas.VEXStatement{
 		{
 			Vulnerability:   new("CVE-2026-1001"),
@@ -193,8 +196,19 @@ func TestCycloneDX(t *testing.T) {
 	}, statements, "a justification without VEX counterpart is only kept in the impact statement")
 }
 
+func TestCycloneDX_ProductWithoutPurlIsNamed(t *testing.T) {
+	_, products, err := Document([]byte(`{
+		"bomFormat": "CycloneDX",
+		"metadata": {"component": {"type": "application", "name": "app", "version": "main"}},
+		"vulnerabilities": []
+	}`))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"app@main"}, products)
+}
+
 func TestCycloneDX_DevGuardVulnerabilityPaths(t *testing.T) {
-	statements, err := Document([]byte(`{
+	statements, _, err := Document([]byte(`{
 		"bomFormat": "CycloneDX",
 		"metadata": {"component": {"type": "application", "name": "app", "purl": "pkg:devguard/app@main"}},
 		"vulnerabilities": [{
@@ -263,19 +277,19 @@ func TestCSAF_DevGuardExportsExactPaths(t *testing.T) {
 		}`
 	}
 
-	statements, err := Document([]byte(document("DevGuard CSAF Generator")))
+	statements, _, err := Document([]byte(document("DevGuard CSAF Generator")))
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
 	assert.Equal(t, schemas.PathPattern{"pkg:devguard/app@main", "pkg:npm/a@1.0.0", "pkg:npm/lib@1.2.3"}, statements[0].PathPattern, "the chain is the dependency path")
 
-	statements, err = Document([]byte(document("another generator")))
+	statements, _, err = Document([]byte(document("another generator")))
 	require.NoError(t, err)
 	require.Len(t, statements, 1)
 	assert.Equal(t, schemas.PathPattern{"pkg:devguard/app@main", "*", "pkg:npm/lib@1.2.3"}, statements[0].PathPattern, "the component applies on every path of the product")
 }
 
 func TestDocument_RejectsOtherDocuments(t *testing.T) {
-	_, err := Document([]byte(`{"name": "VEX Hub", "versions": []}`))
+	_, _, err := Document([]byte(`{"name": "VEX Hub", "versions": []}`))
 	assert.ErrorIs(t, err, ErrUnknownFormat)
 }
 

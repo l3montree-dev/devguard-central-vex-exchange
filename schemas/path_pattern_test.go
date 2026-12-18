@@ -36,3 +36,9 @@ func TestPathElementSplit(t *testing.T) {
 		assert.False(t, ok, element)
 	}
 }
+
+func TestPathPatternStatedPackage(t *testing.T) {
+	assert.Equal(t, "pkg:oci/image@*", PathPattern{"pkg:oci/image@*", "pkg:npm/lib@1.0.0"}.StatedPackage())
+	assert.Equal(t, "pkg:npm/lib@1.0.0", PathPattern{"*", "pkg:npm/lib@1.0.0"}.StatedPackage())
+	assert.Equal(t, "", PathPattern{"*"}.StatedPackage())
+}

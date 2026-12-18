@@ -20,33 +20,47 @@ import (
 
 var ErrUnknownFormat = errors.New("unknown document format")
 
-func Document(document []byte) ([]schemas.VEXStatement, error) {
+// Returns the statements and the products the document is made for.
+func Document(document []byte) ([]schemas.VEXStatement, []string, error) {
 	var probe map[string]json.RawMessage
 	if err := json.Unmarshal(document, &probe); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	switch {
 	case probe["statements"] != nil:
 		var doc vex.VEX
 		if err := json.Unmarshal(document, &doc); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		return OpenVEX(&doc), nil
+		statements := OpenVEX(&doc)
+		return statements, statedProducts(statements), nil
 	case probe["document"] != nil && probe["product_tree"] != nil:
 		var advisory gocsaf.Advisory
 		if err := json.Unmarshal(document, &advisory); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		return CSAF(&advisory), nil
+		statements := CSAF(&advisory)
+		return statements, statedProducts(statements), nil
 	case probe["bomFormat"] != nil:
 		var bom cdx.BOM
 		if err := json.Unmarshal(document, &bom); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		return CycloneDX(&bom), nil
+		return CycloneDX(&bom), cycloneDXProducts(&bom), nil
 	default:
-		return nil, ErrUnknownFormat
+		return nil, nil, ErrUnknownFormat
 	}
+}
+
+func statedProducts(statements []schemas.VEXStatement) []string {
+	products := make([]string, 0, len(statements))
+	for _, statement := range statements {
+		if product := statement.PathPattern.StatedPackage(); product != "" {
+			products = append(products, product)
+		}
+	}
+	slices.Sort(products)
+	return slices.Compact(products)
 }
 
 // a purl without version is a statement about every version
